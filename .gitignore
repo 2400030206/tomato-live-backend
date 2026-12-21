@@ -7,18 +7,52 @@
 *.key
 *.p12
 *.jks
+*.pfx
+*.keystore
 application-local.*
 secrets/
 
-# Maven, IDE and operating system files
+# Maven, Java and packaged build outputs
 target/
 .build-cache/
+build/
+out/
+*.class
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+!/.mvn/wrapper/maven-wrapper.jar
+dependency-reduced-pom.xml
+pom.xml.versionsBackup
+pom.xml.releaseBackup
+release.properties
+
+# Logs, crash dumps and temporary files
 *.log
+hs_err_pid*
+replay_pid*
+*.hprof
+*.dump
+*.dumpstream
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# IDE and operating system files
 .idea/
 *.iml
 .vscode/
 .classpath
 .project
 .settings/
+*.ctxt
+.mtj.tmp/
 .DS_Store
 Thumbs.db

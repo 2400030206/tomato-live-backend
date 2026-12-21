@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: ${TEST_DATABASE_URL:jdbc:h2:mem:tomato;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE}
+    url: ${TEST_DATABASE_URL:jdbc:h2:mem:tomato-${random.uuid};MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE}
     username: ${TEST_DATABASE_USER:tomato}
     password: ${TEST_DATABASE_PASSWORD:${random.uuid}}
   data:
@@ -12,4 +12,3 @@ spring:
 tomato:
   jwt:
     ttl: PT1H
-  evaluation-enabled: true

@@ -1,0 +1,3 @@
+# Local Java modernization tooling generates machine-specific hooks and telemetry paths.
+/modernize/.runtime/
+/modernize/java-upgrade/hooks/

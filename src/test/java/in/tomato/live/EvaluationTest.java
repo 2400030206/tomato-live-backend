@@ -5,6 +5,7 @@ import in.tomato.live.account.Role;
 import in.tomato.live.evaluation.EvaluationController;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.test.context.TestPropertySource;
 
 import java.util.HashSet;
 import java.util.Map;
@@ -15,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@TestPropertySource(properties = "ENABLE_EVAL_HOOKS=true")
 class EvaluationTest extends ApiTest {
     private static final String ACTORS = "/api/eval/actors";
 
@@ -22,6 +24,16 @@ class EvaluationTest extends ApiTest {
     void actorHookIsOptIn() {
         new ApplicationContextRunner().withUserConfiguration(EvaluationController.class)
                 .run(context -> assertThat(context).doesNotHaveBean(EvaluationController.class));
+    }
+
+    @Test
+    void enabledActorHookDocumentsTheExpectedRequestFields() throws Exception {
+        var spec = body(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/eval/actors'].post").exists()));
+        var request = spec.at("/components/schemas/ActorRequest");
+        assertThat(request.path("properties").properties()).extracting(Map.Entry::getKey)
+                .containsExactlyInAnyOrder("riders", "restaurants", "customers", "near", "rider_capacity");
+        assertThat(request.at("/properties/rider_capacity/type").asText()).isEqualTo("integer");
     }
 
     @Test

@@ -4,9 +4,12 @@ import in.tomato.live.account.Role;
 import in.tomato.live.account.UserAccount;
 import in.tomato.live.security.TokenService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -14,17 +17,20 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@TestPropertySource(properties = "ENABLE_EVAL_HOOKS=false")
 class AuthenticationTest extends ApiTest {
     private static final String REGISTER = "/api/auth/register";
     private static final String LOGIN = "/api/auth/login";
@@ -91,13 +97,18 @@ class AuthenticationTest extends ApiTest {
     }
 
     @Test
-    void duplicateEmailIsCaseInsensitive() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void duplicateEmailIsCaseInsensitiveAndDoesNotLogCredentials(CapturedOutput output) throws Exception {
+        String password = randomValue();
         var request = Map.of("name", "Test", "email", randomValue() + "@example.test",
-                "password", randomValue(), "role", "CUSTOMER");
+                "password", password, "role", "CUSTOMER");
         postJson(REGISTER, request).andExpect(status().isCreated());
         var duplicate = new HashMap<>(request);
         duplicate.put("email", request.get("email").toUpperCase());
         postJson(REGISTER, duplicate).andExpect(status().isConflict());
+        assertThat(output.getAll().contains(password)).as("logged password").isFalse();
+        var bcrypt = Pattern.compile("\\$2[aby]\\$\\d{2}\\$");
+        assertThat(bcrypt.matcher(output.getAll()).find()).as("logged BCrypt hash").isFalse();
     }
 
     @Test
@@ -152,8 +163,16 @@ class AuthenticationTest extends ApiTest {
                 .andExpect(redirectedUrl("/swagger-ui/index.html"));
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/eval/actors'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/me'].get").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
     }
 
+    @Test
+    void disabledActorHookIsUnavailableAndUndocumented() throws Exception {
+        var request = Map.of("riders", 1, "restaurants", 1, "customers", 1, "rider_capacity", 2,
+                "near", Map.of("lat", 17.385, "lng", 78.4867));
+        postJson("/api/eval/actors", request).andExpect(status().isNotFound());
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/eval/actors']").doesNotExist());
+    }
 }

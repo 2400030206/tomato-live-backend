@@ -1,5 +1,11 @@
 # Tomato Live
 
+**Project goal for `tomato-live-backend`**
+
+Real-time food delivery backend with intelligent rider dispatch, live tracking, dynamic ETA, secure payments and AI-powered customer support using Spring Boot, PostgreSQL, Redis, RabbitMQ and LangChain4j.
+
+## Current milestone
+
 Day 1 of the India AI Open Round 2 backend. The application registers users, checks passwords, issues JWTs and creates evaluation actors. Order processing, rider dispatch and live tracking are outside this milestone.
 
 ## Run with Docker Compose
@@ -45,7 +51,7 @@ Open [Swagger UI](http://localhost:8080/docs) or [OpenAPI JSON](http://localhost
 
 ### Evaluation example
 
-The example follows the public Round 2 contract descriptions listed in [AI_USAGE.md](AI_USAGE.md). Check it against the organizer's brief before submission.
+The request and response fields match a [public copy of the Round 2 problem statement](https://github.com/user-no-18/Tomato-Live/blob/5cb716ac14643756bde3e85a29d89e56d2b79e32/Problem-statement.txt#L10-L12). That copy does not specify the success status or batch limits. This implementation returns HTTP 200 and allows up to 1,000 actors per group.
 
 ```json
 {
@@ -70,7 +76,7 @@ The response contains one entry per requested actor. The values below show the s
 }
 ```
 
-Send the token for each role to `/api/auth/me` to verify its identity. Each call creates fresh accounts with no password. Riders start online at the supplied coordinates. Each count is an integer from 0 to 1,000 and capacity must be positive. The hook is absent from Swagger and returns 404 when disabled. Disabling creation leaves issued tokens valid until expiry.
+Send the token for each role to `/api/auth/me` to verify its identity. Each call creates fresh accounts with no password. Riders start online at the supplied coordinates. Counts must be nonnegative integers and capacity must be a positive integer. The hook is absent from Swagger and returns 404 when disabled. Disabling creation leaves issued tokens valid until expiry.
 
 ## Build and test locally
 

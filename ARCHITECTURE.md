@@ -44,8 +44,11 @@ Redis and RabbitMQ have Spring connection settings and Compose health checks. No
 - The app accepts JWTs in the Authorization header. It creates no login session. The token carries its role until expiry, so changing a database role or disabling actor creation does not revoke an existing token.
 - Provision administrators through a trusted database process with a BCrypt hash. There is no public admin registration endpoint. The admin-only route used to check permissions exists only in test sources.
 - Keep evaluation deployments separate from production. The actor endpoint issues real tokens without a login when enabled. It caps the number of actors per request and does not impose a request rate limit.
+- Duplicate registrations return 409. The app sets [pgJDBC's `logServerErrorDetail`](https://jdbc.postgresql.org/documentation/use/) to `false` to keep bound values out of batch errors. Compose also sets [PostgreSQL's `log_error_verbosity`](https://www.postgresql.org/docs/16/runtime-config-logging.html#GUC-LOG-ERROR-VERBOSITY) to `terse` to omit the duplicate email from server logs. This also removes diagnostic details and hints from other server errors. External PostgreSQL servers have their own logging settings.
 - Configure TLS at the deployment boundary and keep secrets out of Git, build arguments, request logs and screenshots.
 
 ## Test classes
 
-`ApiTest` starts the test application, supplies a fresh signing key, registers the test-only `AdminProbe` and wraps each test in a transaction. `AuthenticationTest` sends registration, login, Swagger and protected requests through Spring Security. `EvaluationTest` checks the switch, response fields, counts, unique IDs, persisted profiles, invalid inputs and the ability to use every returned token.
+`ApiTest` starts the test application, supplies a fresh signing key, registers the test-only `AdminProbe` and wraps each test in a transaction. Each Spring test context gets its own H2 database by default.
+
+`AuthenticationTest` runs with `ENABLE_EVAL_HOOKS=false`. It covers registration, login, Swagger and protected requests, and verifies that the actor route returns 404 and is absent from OpenAPI. `EvaluationTest` enables the hook through the same configuration variable and checks the published request fields, response fields, counts, unique IDs, persisted profiles, invalid inputs and the ability to use every returned token.

@@ -5,6 +5,10 @@ spring:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:tomato_live}
     username: ${POSTGRES_USER:tomato}
     password: ${POSTGRES_PASSWORD}
+    hikari:
+      data-source-properties:
+        # PostgreSQL batch errors can include bound emails and password hashes.
+        logServerErrorDetail: false
   flyway:
     enabled: true
   jpa:

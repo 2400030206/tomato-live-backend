@@ -3,6 +3,8 @@ name: tomato-live
 services:
   postgres:
     image: postgres:16-alpine
+    # Avoid logging the email in uniqueness violation details.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
       POSTGRES_USER: ${POSTGRES_USER:-tomato}
