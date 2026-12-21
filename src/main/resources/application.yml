@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: tomato-live
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:tomato_live}
+    username: ${POSTGRES_USER:tomato}
+    password: ${POSTGRES_PASSWORD}
+  flyway:
+    enabled: true
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate.jdbc.batch_size: 50
+      hibernate.order_inserts: true
+    hibernate:
+      ddl-auto: validate
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+      repositories:
+        enabled: false
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:tomato}
+    password: ${RABBITMQ_PASSWORD}
+  jackson:
+    deserialization:
+      fail-on-numbers-for-enums: true
+      accept-float-as-int: false
+
+tomato:
+  evaluation-enabled: ${ENABLE_EVAL_HOOKS:false}
+  jwt:
+    secret: ${JWT_SECRET}
+    ttl: ${JWT_TTL:PT1H}
+
+springdoc:
+  swagger-ui:
+    path: /docs
+    disable-swagger-default-url: true
+    validator-url: none

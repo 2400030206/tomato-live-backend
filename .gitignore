@@ -1,0 +1,24 @@
+# Local configuration and credentials
+.env
+*.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+application-local.*
+secrets/
+
+# Maven, IDE and operating system files
+target/
+.build-cache/
+*.log
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
