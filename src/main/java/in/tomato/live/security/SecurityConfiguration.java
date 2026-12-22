@@ -27,7 +27,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import java.io.IOException;
 
 @Configuration
-@OpenAPIDefinition(info = @Info(title = "Tomato Live", version = "1.0"))
+@OpenAPIDefinition(info = @Info(title = "Tomato Live", version = "2.0"))
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class SecurityConfiguration {
     @Bean
@@ -51,7 +51,10 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/docs", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
-                                "/api/eval/actors").permitAll()
+                                "/api/eval/actors", "/api/payments/webhook").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/orders/*").hasAnyRole("CUSTOMER", "RESTAURANT")
+                        .requestMatchers(HttpMethod.POST, "/api/orders/*/status").hasAnyRole("CUSTOMER", "RESTAURANT")
                         .requestMatchers(HttpMethod.GET, "/api/auth/me")
                             .hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER", "ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

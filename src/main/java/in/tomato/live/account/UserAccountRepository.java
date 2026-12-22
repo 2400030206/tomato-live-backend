@@ -7,4 +7,5 @@ import java.util.UUID;
 
 public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
     Optional<UserAccount> findByEmail(String email);
+    boolean existsByIdAndRole(UUID id, Role role);
 }

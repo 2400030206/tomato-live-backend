@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@TestPropertySource(properties = "ENABLE_EVAL_HOOKS=false")
+@TestPropertySource(properties = {"ENABLE_EVAL_HOOKS=false", "tomato.payment-webhook-secret="})
 class AuthenticationTest extends ApiTest {
     private static final String REGISTER = "/api/auth/register";
     private static final String LOGIN = "/api/auth/login";
@@ -165,6 +165,11 @@ class AuthenticationTest extends ApiTest {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/auth/me'].get").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
+    }
+
+    @Test
+    void missingWebhookKeyDisablesPayments() throws Exception {
+        postJson("/api/payments/webhook", Map.of()).andExpect(status().isServiceUnavailable());
     }
 
     @Test

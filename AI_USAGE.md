@@ -1,4 +1,15 @@
-# AI use on Day 1
+# AI usage
+
+## Day 2 — orders and payments
+
+The developer requested M2 and M6, compatibility with Day 1, concurrent request tests, a signing example, updated documentation and one Git commit. Codex read the existing code and documentation. The working tree already contained an order controller, service, repository, request and response records, state rules, security edits and a V2 migration. Codex reviewed and extended that work, implemented the payment webhook, added a Python test signer and wrote integration tests and documentation.
+
+- No separate master requirements file was available in the project. Codex checked the [challenge copy linked by the Day 1 README](https://github.com/user-no-18/Tomato-Live/blob/5cb716ac14643756bde3e85a29d89e56d2b79e32/Problem-statement.txt#L5-L25) for the event structure, signing input and API paths. It leaves cancellation timing and the detailed order payload open. The project keeps the draft's cancellation cutoff at READY, customer-scoped order keys and restaurant-managed progression.
+- The 300-second clock window, 16 KiB event limit and 409 response for payment replays are implementation decisions. Codex consulted [PostgreSQL transaction isolation](https://www.postgresql.org/docs/16/transaction-iso.html) and [Stripe's webhook verification guidance](https://docs.stripe.com/webhooks#verify-manually) for the concurrency and raw-body checks. The verifier uses Java's standard cryptography library. Test runs used generated keys.
+- The first history assertion failed because of the test's JSON path comparison. Codex changed the test to check every status in the returned array. Inspection of the generated OpenAPI document also found that error responses inherited the success schema. Codex corrected the schema and added regression assertions.
+- Codex exercised real HTTP traffic against the packaged JAR and a temporary PostgreSQL instance. The local Python signer and the Java verifier agreed on the exact bytes. See [PROGRESS.md](PROGRESS.md) for results.
+
+## Day 1
 
 The developer supplied the milestone, technology stack, security rules, scope and commit message. OpenAI Codex generated the Java code, migration, Compose files, tests and documentation. It ran Maven, exercised HTTP requests against a local PostgreSQL instance and reviewed the Git staging area. The Maven Wrapper scripts came from the Apache Maven Wrapper plugin.
 
