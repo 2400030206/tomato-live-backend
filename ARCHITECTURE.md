@@ -16,7 +16,10 @@ One Java 21 application runs as a Spring Boot service. Maven builds one executab
 | `TomatoLiveApplication` | Starts Spring Boot and discovers the components in the feature packages. |
 | `account.Role` | Defines CUSTOMER, RESTAURANT, RIDER and ADMIN. |
 | `account.UserAccount` | Holds a UUID, name, role, creation time and optional login credentials. Its factory excludes admins from evaluation. |
-| `account.UserAccountRepository` | Saves accounts and finds a login by normalized email. |
+| `account.UserAccountRepository` | Saves accounts, finds a login by normalized email and selects restaurant IDs and names from the existing `user_accounts` table. |
+| `restaurant.RestaurantController` | Requires a customer JWT. `GET /api/restaurants` takes no parameters. `GET /api/restaurants/search` requires a nonblank `name` and returns 400 for missing or blank input. |
+| `restaurant.RestaurantService` | Runs read-only queries for the RESTAURANT role. Search trims the query and matches any part of the name. Matching and sorting ignore case. UUID breaks ties. |
+| `restaurant.RestaurantResponse` | Projects only the account UUID and name into each result. The query does not load credentials. |
 | `account.RiderProfile` | Stores a rider's capacity, initial location and online flag under the same UUID as the account. Public registrations start offline. |
 | `account.RiderProfileRepository` | Saves and looks up rider profiles. |
 | `auth.RegisterRequest` | Validates the name, email, password and requested role. |

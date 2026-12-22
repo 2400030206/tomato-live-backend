@@ -45,6 +45,8 @@ Open [Swagger UI](http://localhost:8080/docs) or [OpenAPI JSON](http://localhost
 | `POST /api/auth/login` | 200 with a new token, account ID and role | Public |
 | `GET /api/auth/me` | 200 with the authenticated ID and role | Bearer JWT for any of the four roles |
 | `POST /api/eval/actors` | 200 with three arrays | Public only when the evaluation switch is enabled |
+| `GET /api/restaurants` | 200 with an alphabetical array of restaurant IDs and names | Customer JWT |
+| `GET /api/restaurants/search?name=Paradise` | 200 with all matching restaurants or `[]` | Customer JWT |
 | `POST /api/orders` | 201 on creation, 200 on a matching retry | Customer JWT and `Idempotency-Key` |
 | `GET /api/orders/{id}` | 200 with order, payment flag and history | Ordering customer or named restaurant |
 | `POST /api/orders/{id}/status` | 200 with updated order and history | Named restaurant, or ordering customer for cancellation |
@@ -83,6 +85,48 @@ The response contains one entry per requested actor. The values below show the s
 ```
 
 Send the token for each role to `/api/auth/me` to verify its identity. Each call creates fresh accounts with no password. Riders start online at the supplied coordinates. Counts must be nonnegative integers and capacity must be a positive integer. The hook is absent from Swagger and returns 404 when disabled. Disabling creation leaves issued tokens valid until expiry.
+
+### Restaurant discovery
+
+1. Register or log in as a customer and paste the JWT into **Authorize** in Swagger.
+2. Open **restaurant-controller**. **GET /api/restaurants** shows **No parameters** and lists all restaurants. For a filtered list, open **GET /api/restaurants/search**.
+3. Click **Try it out**. Search requires a nonblank `name`, such as `Paradise` or `radis`. Click **Execute**.
+4. Copy the selected `id` into `restaurant_id` in **POST /api/orders**. Keep the customer token and supply a fresh `Idempotency-Key` for each new order.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/restaurants` | All restaurant accounts |
+| `GET /api/restaurants/search?name=paradise` | Names containing “paradise”, including “Paradise Biryani” |
+| `GET /api/restaurants/search?name=%20RaDiS%20` | Names containing “radis” after trimming the spaces |
+| `GET /api/restaurants/search` | 400 because the required `name` parameter is missing |
+| `GET /api/restaurants/search?name=` | 400 for an empty or whitespace-only name |
+
+Results are alphabetical, ignoring case. Ties are sorted by UUID. Each result contains only the restaurant's `id` and `name`. For example, a search for `paradise` might return the following array.
+
+```json
+[
+  {"id": "a01f4c82-7208-432c-950e-32f5604d3c90", "name": "Paradise Biryani"}
+]
+```
+
+Restaurants can share a name, so use `id` as the unique key in a frontend. No matches return HTTP 200 with `[]`. Both routes return 401 for a missing or invalid token and 403 for a valid token with any role other than CUSTOMER.
+
+For a command-line search, set `CUSTOMER_TOKEN` to the JWT in your shell and use your configured app port.
+
+```sh
+curl -H "Authorization: Bearer $CUSTOMER_TOKEN" "http://localhost:8080/api/restaurants"
+curl -H "Authorization: Bearer $CUSTOMER_TOKEN" "http://localhost:8080/api/restaurants/search?name=Paradise"
+```
+
+In PowerShell, with `CUSTOMER_TOKEN` set and Compose running, these commands use the published app port.
+
+```powershell
+$port = (docker compose port app 8080).Split(':')[-1]
+$url = "http://localhost:$port/api/restaurants"
+$headers = @{ Authorization = "Bearer $env:CUSTOMER_TOKEN" }
+Invoke-RestMethod -Uri $url -Headers $headers
+Invoke-RestMethod -Uri "$url/search?name=Paradise" -Headers $headers
+```
 
 ### Place, pay and advance an order
 
