@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.tomato.live.account.Role;
 import in.tomato.live.account.UserAccountRepository;
+import in.tomato.live.dispatch.DispatchService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -23,6 +24,7 @@ public class OrderService {
     private final OrderRepository orders;
     private final UserAccountRepository accounts;
     private final ObjectMapper mapper;
+    private final DispatchService dispatch;
 
     public record Placement(OrderResponse order, boolean created) {}
 
@@ -89,6 +91,7 @@ public class OrderService {
             throw new ResponseStatusException(CONFLICT, "Successful payment required before acceptance");
         }
         orders.changeStatus(id, next, actor.id());
+        dispatch.statusChanged(id, next);
         return orders.response(orders.find(id));
     }
 }

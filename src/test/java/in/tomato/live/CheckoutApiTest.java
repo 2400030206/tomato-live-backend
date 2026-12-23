@@ -22,6 +22,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -51,9 +55,37 @@ abstract class CheckoutApiTest extends ApiTest {
 
     record Actor(UUID id, String bearer, Role role) {}
 
+    @FunctionalInterface
+    interface Request {
+        ResultActions send(int index) throws Exception;
+    }
+
+    List<Integer> race(int count, Request request) throws Exception {
+        var barrier = new CyclicBarrier(count);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new ArrayList<Future<Integer>>();
+            for (int i = 0; i < count; i++) {
+                int index = i;
+                futures.add(executor.submit(() -> {
+                    barrier.await(15, TimeUnit.SECONDS);
+                    return request.send(index).andReturn().getResponse().getStatus();
+                }));
+            }
+            var statuses = new ArrayList<Integer>();
+            for (var future : futures) {
+                statuses.add(future.get(30, TimeUnit.SECONDS));
+            }
+            return statuses;
+        }
+    }
+
     Actor actor(Role role) {
         var account = accounts.saveAndFlush(UserAccount.evaluationActor(role));
-        var actor = new Actor(account.getId(), "Bearer " + tokens.issue(account), role);
+        return track(account.getId(), tokens.issue(account), role);
+    }
+
+    Actor track(UUID id, String token, Role role) {
+        var actor = new Actor(id, "Bearer " + token, role);
         actors.add(actor);
         return actor;
     }

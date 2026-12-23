@@ -1,5 +1,23 @@
 # Tomato Live progress
 
+## Day 3 — M3 and M4
+
+Riders can send authenticated GPS updates, list pending offers and accept their own offers. Redis GEO orders candidates by pickup distance. PostgreSQL checks freshness and reserves a slot before the worker creates an offer. Each slot remains occupied until expiry, withdrawal or delivery. The READY request writes an outbox event alongside the status and history. RabbitMQ workers handle selection, retries and reassignment.
+
+| Check | Result |
+| --- | --- |
+| Maven `clean verify` with default test settings | 62 passed with zero failures, errors or skips. The 54 earlier tests used H2. All eight dispatch tests used PostgreSQL 16.15, Redis 7 and RabbitMQ 4 in Testcontainers. |
+| Maven `clean verify` with PostgreSQL for the earlier tests too | 62 passed with zero failures, errors or skips. The separate regression database had zero accounts, orders, offers and outbox rows after cleanup. |
+| Atomic READY and duplicate messages | Rolling back READY removed its history change and outbox work. Stopping the listener allowed publication without an inline offer. Twenty additional copies of the same event produced one offer. |
+| Concurrent acceptance and delivery | 24 simultaneous accepts produced one success. 12 simultaneous delivery attempts released one slot. Eight orders competing for a rider with capacity two occupied two slots. One waiting order received the freed slot after delivery. |
+| Real deadline | A request blocked by a PostgreSQL row lock across the full 30 seconds returned 409. The expired offer disappeared and the next rider received a different offer ID for the same order. |
+| Location and eligibility | Checked rider ownership, invalid coordinates, movement, out-of-order updates, an empty Redis index, stale marker removal, offline rejection and recovery. Verified both evaluation and registered restaurant pickup coordinates. |
+| Recovery and database checks | Confirmed redelivery after a lost message, dead-letter routing for malformed input and retry after no rider was available. Assertions checked slot totals, assignment uniqueness, deadlines, order status and outstanding work after each dispatch test. Direct attempts to exceed capacity or insert a second active offer failed. |
+| Isolated Docker Compose and live HTTP | Built the image and started all four services. Placed and paid for an order, received the nearest rider's offer, stopped the app and moved both persisted offer timestamps back 31 seconds. On restart the next rider got the offer. The first rider received 409. Acceptance, pickup and delivery left zero occupied slots and zero outstanding events. Removed the isolated project and volumes. |
+| Browser helper | A Node check with simulated GPS and HTTP verified an immediate report, the 5,000 ms interval, changed coordinates and stopping. Real-device GPS and mobile background timing were not tested. |
+
+The [dispatch diagrams and recovery guide](ARCHITECTURE.md#rider-location-and-dispatch) explain the lock order and the policy of one attempt per rider per order. [README.md](README.md#try-dispatch-with-two-riders) has a two-rider walkthrough.
+
 ## Day 2 — M2 and M6
 
 Order creation, lookup and status changes now enforce bearer roles and ownership. The V2 migration adds durable keys, order items, status history and verified payment events. A restaurant can accept only after a signed success matches the order total. `scripts/sign_webhook.py` uses a separate local test key. Swagger and the README cover the API, retry rules and cancellation policy.

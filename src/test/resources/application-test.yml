@@ -10,5 +10,7 @@ spring:
     password: ${random.uuid}
 
 tomato:
+  dispatch:
+    workers-enabled: false
   jwt:
     ttl: PT1H

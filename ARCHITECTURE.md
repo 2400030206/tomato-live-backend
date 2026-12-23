@@ -45,12 +45,19 @@ One Java 21 application runs as a Spring Boot service. Maven builds one executab
 | `payment.PaymentController` | Bounds the raw body, requests verification, then parses and validates a `PaymentEvent`. |
 | `payment.WebhookVerifier` | Checks the signature format, timestamp and HMAC over the exact request bytes. |
 | `payment.PaymentService` | Locks the order and stores a verified success once, only for the exact amount. |
+| `rider.RiderController` | Checks the rider UUID against the verified JWT and exposes location, offer listing and acceptance. |
+| `rider.RiderLocationService` | Records the last fix in PostgreSQL, expires stale riders and restores the Redis index. |
+| `rider.RiderGeoIndex` | Applies committed coordinates to Redis, cleans old markers and runs distance-ordered GEOSEARCH. |
+| `dispatch.DispatchOutbox` | Stores the current event for a READY order and leases it for publishing. |
+| `dispatch.DispatchMessaging` | Configures durable queues and bindings, publishes with confirms, receives messages and schedules cleanup. |
+| `dispatch.DispatchService` | Coordinates the order lock, event consumption, expiry and acceptance transactions. |
+| `dispatch.OfferRepository` | Reserves and releases capacity, keeps the deadline and changes the offer into an assignment. |
 
 ## Data and service boundaries
 
 Flyway runs `V1__create_accounts_and_riders.sql`. Hibernate validates the result on startup. The database enforces unique normalized emails and checks roles, valid coordinate ranges and positive capacity. An evaluation account has neither email nor password hash. The foreign key from `rider_profiles.id` to `user_accounts.id` permits at most one profile per account.
 
-Flyway also applies `V2__orders_and_payments.sql`. It creates `orders`, `order_items`, `order_status_history` and `payment_events` without altering V1. Redis and RabbitMQ retain their Day 1 configuration and health checks. There is no dispatch, tracking, support or refund worker.
+Flyway also applies `V2__orders_and_payments.sql`. It creates `orders`, `order_items`, `order_status_history` and `payment_events` without altering V1. V3 adds restaurant pickup coordinates, rider freshness and capacity accounting, `dispatch_outbox` and `delivery_offers`. It queues existing READY orders and clears positions with no heartbeat timestamp. V4 adds a PostgreSQL partial unique index for active offers. The H2 regression contexts load only the common migrations.
 
 ### What happens when a customer retries?
 
@@ -61,7 +68,7 @@ Flyway also applies `V2__orders_and_payments.sql`. It creates `orders`, `order_i
 
 ### Who can change an order?
 
-The service matches both JWT role and UUID to the corresponding owner column. Only the ordering customer and the named restaurant may read an order. The restaurant advances it one step at a time through `PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED`. Either owner can move PLACED or ACCEPTED to CANCELLED. Both final states reject further changes. This is the Day 2 policy while rider assignment is out of scope.
+The service matches both JWT role and UUID to the corresponding owner column. Only the ordering customer and the named restaurant may read an order. The restaurant advances it one step at a time through `PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED`. Either owner can move PLACED or ACCEPTED to CANCELLED. Both final states reject further changes. Restaurant acceptance and rider acceptance are separate decisions. Rider acceptance leaves the order READY until the restaurant records pickup.
 
 Status updates and payments use `SELECT ... FOR UPDATE` on the same order. A competing operation waits, then evaluates the committed state. A restaurant must see a recorded success before it can accept. The status update and history entry commit together. History rows carry the actor and time, ordered by a database sequence. A unique order and status pair prevents repeated entries. GET uses a read-only, repeatable-read transaction so its separate queries see one consistent snapshot.
 
@@ -73,6 +80,118 @@ The timestamp limits how long a captured request remains valid. A second deliver
 2. A fresh JCA `Mac` uses the literal UTF-8 secret and HmacSHA256. It processes the original timestamp text, a period and the body bytes. `MessageDigest.isEqual` compares digests. Only then does Jackson decode the event and reject malformed or ambiguous JSON.
 3. For `payment.succeeded`, the service locks the referenced order and checks PLACED and exact amount equality. A single insert records the event ID, order ID, amount, signed time and receipt time. The event ID is the primary key. A separate unique constraint on order ID blocks another success under a different event ID. A duplicate returns 409 without a second effect. Rejected invalid events consume no ID.
 4. A success row means the order is paid. No second payment flag needs synchronization. Payment leaves the restaurant's decision pending. If cancellation commits first, later payment fails. If payment commits first, cancellation preserves that record.
+
+## Rider location and dispatch
+
+### Which rider gets the offer?
+
+The rider client sends a new GPS measurement every five seconds. PostgreSQL records the point and server time in one update. After commit, a Lua script applies GEOADD in longitude, latitude order and updates a second sorted set with the same rider's timestamp. Both keys share the Redis hash tag `{riders}`. The script ignores older updates so a delayed recovery scan cannot reverse a rider's movement.
+
+At an age of **60 seconds** the rider is ineligible. Dispatch, the pending list and acceptance enforce this cutoff in SQL. Every second a cleanup job marks stale profiles offline, clears their coordinates and removes old entries from both Redis sets. Redis checks and removes each batch atomically so a new heartbeat can survive a concurrent sweep. The last timestamp remains available for diagnosis. A fresh report brings the rider back online.
+
+The pickup point comes from the restaurant's optional registration field, the evaluation batch's `near`, or the configured default. The existing evaluation API accepts geographic latitudes up to ±90. Its Redis projection clips polar points to ±85.05112878. New GPS requests and restaurant pickup fields validate against the Redis range directly.
+
+GEOSEARCH orders candidates by straight-line distance. There is no delivery radius in this milestone. The worker requests global coverage, then passes the UUIDs to PostgreSQL with their distance ranks. SQL excludes stale, offline, full and previously attempted riders. A locked rider is skipped for this attempt so another worker can make progress. A large fleet would benefit from widening the search in stages to bound the candidate list.
+
+### From READY to an accepted assignment
+
+```mermaid
+sequenceDiagram
+    participant R as Restaurant
+    participant API
+    participant DB as PostgreSQL
+    participant P as Publisher
+    participant Q as RabbitMQ
+    participant W as Worker
+    participant G as Redis GEO
+    participant D as Rider
+    R->>API: Set READY
+    API->>DB: Lock order, save READY, history and outbox event
+    DB-->>API: Commit all three writes
+    API-->>R: 200 READY
+    Note over P,W: Independent background work after the commit
+    P->>DB: Lease due event and release the SQL lock
+    P->>Q: Publish persistent event ID
+    Q-->>P: Routing result and publisher confirm
+    P->>DB: Record confirmation if still outstanding
+    Q->>W: Deliver event ID
+    W->>DB: Lock order and consume this event once
+    W->>G: GEOSEARCH around pickup, ascending
+    G-->>W: Rider IDs by distance
+    W->>DB: Lock eligible rider, reserve one slot and insert PENDING
+    DB-->>W: Commit offer and event removal
+    W-->>Q: Acknowledge
+    D->>API: GET offers, then POST accept
+    API->>DB: Lock order, offer and rider, check time and freshness
+    DB-->>API: Change PENDING to ACCEPTED, keep the slot
+    API-->>D: 200 with offer ID and order UUID
+    R->>API: PICKED_UP, then DELIVERED
+    API->>DB: On delivery, close assignment and release one slot
+```
+
+The READY transaction makes one durable promise to look for a rider. A crash before commit leaves neither the status nor the promise. After commit, the broker can be down and the promise still exists. A fast worker may finish before the HTTP response reaches the restaurant. The request never invokes that worker.
+
+### Timeout and reassignment
+
+```mermaid
+sequenceDiagram
+    participant A as First rider
+    participant DB as PostgreSQL
+    participant S as Expiry job
+    participant W as Publisher and queue worker
+    participant B as Next rider
+    Note over A,DB: expires_at = offered_at + 30 seconds
+    S->>DB: Lock a READY order with a due PENDING offer
+    S->>DB: Recheck deadline, mark EXPIRED, release slot, enqueue new event
+    DB-->>S: Commit together
+    A->>DB: Late acceptance through API
+    DB-->>A: 409 even if cleanup was delayed
+    W->>DB: Consume new event, exclude previous riders
+    alt Eligible rider found
+        W->>DB: Reserve capacity and create a new 30-second offer
+        B->>DB: Poll through API
+        DB-->>B: New offer ID, same order UUID
+    else No eligible rider
+        W->>DB: Save another event due in two seconds
+    end
+```
+
+The deadline is an absolute PostgreSQL timestamp. A scheduled job polls every 250 ms, processing up to 50 orders in separate transactions per pass. The acceptance window is exactly 30 seconds even if the next poll runs late. Reassignment also takes time for the outbox, broker and worker. Each rider gets one attempt per order. An order can wait for a newly eligible rider after all existing candidates have timed out.
+
+### Lock order and race prevention
+
+All operations that change an existing order or its offers acquire the **order row first** with `FOR UPDATE`. An initial ID lookup takes no lock. Next come the existing outbox or offer row as applicable, then at most one rider. A new offer is inserted only after locking the rider. Heartbeats and stale cleanup touch only riders. The publisher takes only an outbox lease and commits before contacting RabbitMQ. A worker never holds the previous rider while it looks for the next one.
+
+| Competing operations | What decides the outcome |
+| --- | --- |
+| Two consumers receive one event | After locking the order, only one transaction can delete the matching event ID. The other returns without changing capacity. A rollback restores the event. |
+| Two orders need one free slot | A distance-ordered `FOR UPDATE SKIP LOCKED` selects one available rider. A conditional increment and the offer insert share a SQL statement. A database check enforces `0 <= occupied <= capacity`. |
+| Two offers target one order | A partial unique index covers PENDING and ACCEPTED together. A separate unique pair prevents a second attempt for the same order and rider. |
+| Two accept taps or a timeout | The winner holds the order and offer locks. Acceptance locks the rider too, then samples `clock_timestamp()` once for freshness, deadline and acceptance time. A request queued before expiry can still be late. Only PENDING can transition. The database also checks the exact window and acceptance timestamp. |
+| Delivery retries or manual pickup | The status machine and locked offer permit one transition. ACCEPTED becomes DELIVERED with one decrement. Manual pickup withdraws a still-pending offer and frees its slot or discards unconsumed work. A mismatch rolls back the order and history as well. |
+
+`occupied` counts PENDING reservations plus ACCEPTED assignments. Accepting transfers the same slot. A rider with capacity two may hold two offers for different orders. Going offline does not discard a delivery already accepted.
+
+### Failure recovery
+
+| Failure | Recovery |
+| --- | --- |
+| RabbitMQ unreachable, negative confirm or unroutable publish | The publisher checks mandatory returns and correlated confirms. A failed attempt becomes due again in two seconds. A crash during publish leaves a 30-second lease that expires automatically. |
+| Broker loses a confirmed message | The outbox row survives confirmation. If unconsumed when the lease expires, the publisher sends the same ID again. Compose also persists broker state in a named volume. |
+| Worker fails before commit | PostgreSQL rolls back consumption and reservations. The listener tries up to three times before rejection to `tomato.dispatch.dead`. Outstanding work remains recoverable through the SQL lease. Inspect the dead-letter queue and fix the cause before replaying valid messages. Malformed messages need no replay. |
+| Worker dies after commit but before acknowledgement | A redelivery finds the old ID absent. The committed offer or next event already exists. |
+| Redis loses data or a heartbeat callback fails | Fresh SQL positions are reindexed at startup and every 15 seconds. Redis query failures roll back consumption. With no matching positions, the two-second retry keeps the order waiting. |
+| Restart during an offer | The deadline and reserved slot survive in PostgreSQL. The expiry job processes overdue rows at startup. Restarting never grants extra acceptance time. |
+
+For diagnosis, inspect due rows in `dispatch_outbox` and run `docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged`. A pending order should have one outbox row or one live offer. This query should return no rows after concurrent work.
+
+```sql
+SELECT r.id, r.occupied, r.capacity, count(f.id) AS held_slots
+FROM rider_profiles r
+LEFT JOIN delivery_offers f ON f.rider_id = r.id AND f.state IN ('PENDING', 'ACCEPTED')
+GROUP BY r.id, r.occupied, r.capacity
+HAVING r.occupied <> count(f.id) OR r.occupied > r.capacity OR r.occupied < 0
+```
 
 ## Access and operational limits
 
@@ -89,3 +208,5 @@ The timestamp limits how long a captured request remains valid. A second deliver
 `AuthenticationTest` runs with `ENABLE_EVAL_HOOKS=false`. It covers registration, login, Swagger and protected requests, and verifies that the actor route returns 404 and is absent from OpenAPI. `EvaluationTest` enables the hook through the same configuration variable and checks the published request fields, response fields, counts, unique IDs, persisted profiles, invalid inputs and the ability to use every returned token.
 
 `CheckoutApiTest` overrides the test transaction so each request commits independently. It creates actors with real JWTs and removes its own rows after each test. `OrderTest` checks ownership, input, retries, cancellation and the full state history. `PaymentWebhookTest` checks raw signatures, timestamps, validation, duplicates and OpenAPI. `CheckoutConcurrencyTest` starts requests behind a barrier and checks both HTTP outcomes and database rows.
+
+`DispatchIntegrationTest` boots PostgreSQL, Redis and RabbitMQ in isolated Testcontainers with the real worker and scheduler enabled. It races committed MockMvc requests, injects duplicates through RabbitMQ, holds an acceptance behind a PostgreSQL lock across the real deadline and checks cross-table invariants after every test.

@@ -6,7 +6,7 @@ Real-time food delivery backend with intelligent rider dispatch, live tracking, 
 
 ## Current milestone
 
-Day 2 of the India AI Open Round 2 backend adds orders (M2) and signed payment webhooks (M6). Registration, login, JWTs and evaluation actors still work. Dispatch, rider tracking and AI support remain outside this milestone.
+Day 3 of India AI Open Round 2 adds rider location management (M3) and asynchronous dispatch (M4). A restaurant marking a paid order READY records a dispatch request in PostgreSQL. RabbitMQ workers then offer it to an online rider with room for another delivery. The existing accounts, restaurant search, order and signed payment APIs remain available.
 
 ## Run with Docker Compose
 
@@ -26,6 +26,8 @@ $rng.Dispose()
 ```
 
 **Upgrading from Day 1** — keep your existing database and service credentials. Add `PAYMENT_WEBHOOK_SECRET` to your private configuration or set it in the shell before starting Compose. If it is empty, the app starts and the webhook returns 503. The service uses the literal UTF-8 value. Keep it separate from the JWT key. Flyway applies V2 automatically on startup.
+
+**Upgrading from Day 2** — Flyway applies V3 and the PostgreSQL V4 index automatically. Existing READY orders enter the outbox. Old positions have no reliable heartbeat time, so those riders must send a new location. Compose now keeps RabbitMQ data in `rabbitdata`. Keep the existing service credentials when reusing volumes.
 
 For an isolated competition instance, inject the organizer-provided value through `PAYMENT_WEBHOOK_SECRET` and set `ENABLE_EVAL_HOOKS=true` **before starting**. Anyone who can reach the enabled hook can create test accounts. Keep it disabled elsewhere. Change `APP_PORT`, `POSTGRES_PORT`, `REDIS_PORT` or `RABBITMQ_PORT` if a host port is occupied.
 
@@ -51,6 +53,9 @@ Open [Swagger UI](http://localhost:8080/docs) or [OpenAPI JSON](http://localhost
 | `GET /api/orders/{id}` | 200 with order, payment flag and history | Ordering customer or named restaurant |
 | `POST /api/orders/{id}/status` | 200 with updated order and history | Named restaurant, or ordering customer for cancellation |
 | `POST /api/payments/webhook` | 200 with the order ID and `paid: true` | Provider signature in `X-Signature` |
+| `POST /api/riders/{id}/location` | 200 with `last_seen_at` | This rider's JWT |
+| `GET /api/riders/{id}/offers` | 200 with `{"offers":[]}` or pending offers | This rider's JWT |
+| `POST /api/riders/{id}/offers/{offerId}/accept` | 200 with `offer_id` and `order_id` | The offered rider's JWT |
 
 1. In Swagger, open register and send a `name`, `email`, `password` and uppercase `role`. Use a fresh password of at least 8 characters and at most 72 UTF-8 bytes.
 2. Send just `email` and `password` to login. Each successful call issues a new JWT. The default lifetime is one hour, configured by `JWT_TTL` in ISO 8601 duration format.
@@ -154,7 +159,37 @@ The service accepts 1–100 item lines with quantities of 1–1,000. It adds up 
 | PICKED_UP | DELIVERED | None |
 | DELIVERED or CANCELLED | None | None |
 
-The [challenge copy](https://github.com/user-no-18/Tomato-Live/blob/5cb716ac14643756bde3e85a29d89e56d2b79e32/Problem-statement.txt#L10-L25) leaves cancellation timing and actor permissions open. The table follows this project's existing order draft. Cancellation preserves any payment record. There is no automatic refund or rider assignment. An illegal step returns 409, an unrelated account gets 403 and a missing order returns 404.
+The [challenge copy](https://github.com/user-no-18/Tomato-Live/blob/5cb716ac14643756bde3e85a29d89e56d2b79e32/Problem-statement.txt#L10-L25) leaves cancellation timing and actor permissions open. Cancellation preserves any payment record. There is no automatic refund. An illegal step returns 409, an unrelated account gets 403 and a missing order returns 404.
+
+### Try dispatch with two riders
+
+1. Register a restaurant with an optional `"pickup":{"lat":17.385,"lng":78.4867}` field or use the evaluation example above. Evaluation restaurants use `near`. Existing restaurants and new registrations without a pickup use `DEFAULT_PICKUP_LAT` and `DEFAULT_PICKUP_LNG` (17.385, 78.4867 by default).
+2. Use each rider's own JWT and UUID. Send a fresh GPS fix to `POST /api/riders/{id}/location` immediately, then **every 5 seconds**. Try the following point for the first rider and latitude 17.395 for the second.
+
+```json
+{"lat":17.386,"lng":78.4867}
+```
+
+The JSON fields also accept `latitude` and `longitude`. Latitude must be within ±85.05112878 for Redis GEO, and longitude within ±180. Missing or invalid coordinates return 400. A public rider starts offline with capacity one. At 60 seconds without a report the rider becomes ineligible even if cleanup has yet to run.
+
+The [browser helper](scripts/rider_location.mjs) requests a fresh position every five seconds while the rider is on duty. Import it into a same-origin HTTPS or localhost client with location permission. Call `const stop = startRiderLocation(riderId, token)` with the raw token and call `stop()` on logout. GPS failures, permission denial and background throttling can interrupt updates. The backend never refreshes a silent rider's timestamp on its own.
+
+3. Place and pay for the order as above. As the restaurant, send ACCEPTED and then READY. Wait to send PICKED_UP. READY commits the status, history and outbox row together. The HTTP handler returns without searching Redis or waiting for RabbitMQ.
+4. As the closer rider, poll `GET /api/riders/{id}/offers`. The offer ID is numeric. The order ID is the same UUID returned at checkout.
+
+```json
+{
+  "offers": [
+    {"offer_id": 1, "order_id": "7fa8381b-bdea-4c10-8858-4fc00d07b4fe"}
+  ]
+}
+```
+
+5. Send `POST /api/riders/{id}/offers/1/accept` with the actual offer ID and no body. The **30 seconds start when the worker creates the offer**. Polling does not reset the timer. An expired, already handled or offline acceptance returns 409. Another rider's path returns 403 and an unknown offer on your own path returns 404.
+6. To try reassignment, let the first offer expire instead. The second rider should see a new ID. Each rider gets at most one attempt per order. With no untried eligible rider, the order stays READY and the worker checks again after two seconds.
+7. As the restaurant, advance to PICKED_UP and DELIVERED. An accepted offer occupies one slot until delivery. For compatibility the restaurant can still record a manual pickup without an assignment. That closes any pending offer and stops dispatch.
+
+See the [sequence diagrams, lock order and recovery guide](ARCHITECTURE.md#rider-location-and-dispatch) for the database guarantees and failure cases.
 
 ### Payment webhook
 
@@ -192,13 +227,15 @@ The script reads only `TOMATO_LOCAL_TEST_SECRET` for signing. It posts to `127.0
 
 ## Build and test locally
 
-Install a JDK 21 and set `JAVA_HOME`. The wrapper downloads Maven. Use `.\mvnw.cmd` on Windows or `./mvnw` on Linux and macOS.
+Install a JDK 21, set `JAVA_HOME` and start Docker for the full suite. The wrapper downloads Maven. Use `.\mvnw.cmd` on Windows or `./mvnw` on Linux and macOS.
 
 ```powershell
 .\mvnw.cmd clean verify
 ```
 
-Tests generate independent JWT and webhook keys and use isolated H2 databases in PostgreSQL mode by default. They apply Flyway migrations and exercise Spring Security with MockMvc. Day 1 tests roll back. Checkout tests commit independent requests and clean up their own rows, including the 50-request races. Tests do not require Docker or a local `.env`. For a PostgreSQL run, set `TEST_DATABASE_URL` to a JDBC URL for an **empty test database** and supply `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD` through the environment. Run the same command again. Flyway's schema changes persist in that database.
+Tests generate independent keys and need no local `.env`. `DispatchIntegrationTest` always uses Testcontainers with PostgreSQL 16, Redis 7 and RabbitMQ 4, applies the real migrations and waits through one full 30-second deadline. Run it alone with `.\mvnw.cmd "-Dtest=DispatchIntegrationTest" test`. A deliberately malformed message produces an expected listener warning during the dead-letter test.
+
+The earlier MockMvc tests default to H2 in PostgreSQL mode with workers disabled. To run those against PostgreSQL too, set `TEST_DATABASE_URL` to a JDBC URL for an **empty test database** and supply `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD`. Flyway's changes persist there. For a limited regression run without Docker use `.\mvnw.cmd "-Dtest=!DispatchIntegrationTest" test`.
 
 The executable is `target/tomato-live.jar`. For a local JVM, run `docker compose up -d --wait postgres redis rabbitmq`, export the variables from your private configuration into your shell and run `java -jar target/tomato-live.jar`. Compose reads `.env` automatically. A direct Java process uses shell variables and Spring Boot's `SERVER_PORT` for the HTTP port.
 

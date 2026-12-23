@@ -12,6 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -36,6 +37,8 @@ public class RiderProfile {
     @Column(nullable = false)
     private boolean online;
 
+    private Instant lastSeenAt;
+
     public RiderProfile(UserAccount account) {
         if (account.getRole() != Role.RIDER) {
             throw new IllegalArgumentException("Rider profile requires a rider");
@@ -50,6 +53,7 @@ public class RiderProfile {
         rider.latitude = latitude;
         rider.longitude = longitude;
         rider.online = true;
+        rider.lastSeenAt = Instant.now();
         return rider;
     }
 }

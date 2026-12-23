@@ -11,6 +11,7 @@ spring:
         logServerErrorDetail: false
   flyway:
     enabled: true
+    locations: classpath:db/migration,classpath:db/{vendor}
   jpa:
     open-in-view: false
     properties:
@@ -20,22 +21,45 @@ spring:
       ddl-auto: validate
   data:
     redis:
+      timeout: 2s
+      connect-timeout: 2s
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD}
       repositories:
         enabled: false
   rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        default-requeue-rejected: false
+        concurrency: 3
+        prefetch: 4
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 250ms
+          multiplier: 2
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:tomato}
     password: ${RABBITMQ_PASSWORD}
+  task:
+    scheduling:
+      pool:
+        size: 4
   jackson:
     deserialization:
       fail-on-numbers-for-enums: true
       accept-float-as-int: false
 
 tomato:
+  dispatch:
+    pickup-latitude: ${DEFAULT_PICKUP_LAT:17.385}
+    pickup-longitude: ${DEFAULT_PICKUP_LNG:78.4867}
   evaluation-enabled: ${ENABLE_EVAL_HOOKS:false}
   payment-webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
   jwt:

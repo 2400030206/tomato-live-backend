@@ -1,48 +1,18 @@
 package in.tomato.live;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class CheckoutConcurrencyTest extends CheckoutApiTest {
-    @FunctionalInterface
-    interface Request {
-        ResultActions send(int index) throws Exception;
-    }
-
-    private List<Integer> race(int count, Request request) throws Exception {
-        var barrier = new CyclicBarrier(count);
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var futures = new ArrayList<Future<Integer>>();
-            for (int i = 0; i < count; i++) {
-                int index = i;
-                futures.add(executor.submit(() -> {
-                    barrier.await(15, TimeUnit.SECONDS);
-                    return request.send(index).andReturn().getResponse().getStatus();
-                }));
-            }
-            var statuses = new ArrayList<Integer>();
-            for (var future : futures) {
-                statuses.add(future.get(30, TimeUnit.SECONDS));
-            }
-            return statuses;
-        }
-    }
-
     @Test
     void fiftySimultaneousOrdersProduceOneOrderOneLineAndOneHistoryEntry() throws Exception {
         var key = randomValue();

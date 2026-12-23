@@ -34,7 +34,10 @@ services:
 
   rabbitmq:
     image: rabbitmq:4-alpine
+    hostname: rabbitmq
     user: rabbitmq
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-tomato}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
@@ -69,6 +72,8 @@ services:
       JWT_TTL: ${JWT_TTL:-PT1H}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
       ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-false}
+      DEFAULT_PICKUP_LAT: ${DEFAULT_PICKUP_LAT:-17.385}
+      DEFAULT_PICKUP_LNG: ${DEFAULT_PICKUP_LNG:-78.4867}
     ports:
       - "${APP_PORT:-8080}:8080"
     healthcheck:
@@ -80,3 +85,4 @@ services:
 
 volumes:
   pgdata:
+  rabbitdata:

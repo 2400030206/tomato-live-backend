@@ -38,6 +38,17 @@ public class UserAccount {
     @Column(nullable = false, length = 16)
     private Role role;
 
+    private Double pickupLatitude;
+    private Double pickupLongitude;
+
+    public void setPickup(double latitude, double longitude) {
+        if (role != Role.RESTAURANT) {
+            throw new IllegalArgumentException("Only restaurants have a pickup point");
+        }
+        pickupLatitude = latitude;
+        pickupLongitude = longitude;
+    }
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 

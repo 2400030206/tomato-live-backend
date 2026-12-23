@@ -1,5 +1,14 @@
 # AI usage
 
+## Day 3 — rider locations and dispatch
+
+The developer requested M3 and M4, transaction and concurrency safeguards, real container tests, documentation, one commit and a push to the configured repository. Codex inspected the existing Spring Boot project, Flyway migrations, JWT rules, actor creation, order state machine, tests and Git history. The developer confirmed that offers should return the same order UUID as checkout. Offer IDs use a database sequence.
+
+- Codex added the rider APIs, a five-second browser GPS helper, Redis GEO indexing, pickup coordinates, PostgreSQL reservations and deadlines, a transactional outbox, RabbitMQ workers and dead-letter routing. Existing clients can keep using the restaurant-managed pickup and delivery steps.
+- The repository had no restaurant coordinates. Codex chose the evaluation batch's `near` point and an optional registration `pickup`, with a configurable default for older accounts. The system offers an order to each rider at most once. An unassigned READY order retries when capacity or availability changes.
+- Codex chose to reserve a slot at offer creation. Acceptance keeps the reservation and delivery closes it. The same SQL transaction changes the offer and capacity, with independent constraints on active offers, time and capacity. The expiration check uses PostgreSQL's wall clock after waiting for locks.
+- An early run overlapped edits to the registration request and returned HTTP 415 while the new coordinate type was incomplete. A clean rebuild after completing the type passed the registration and restaurant tests. Codex also tested rollback, competing requests, duplicate deliveries, a blocked acceptance across the full deadline, stale riders, Redis restoration, lost messages and dead-letter routing. [PROGRESS.md](PROGRESS.md) records verification results.
+
 ## Day 2 — orders and payments
 
 The developer requested M2 and M6, compatibility with Day 1, concurrent request tests, a signing example, updated documentation and one Git commit. Codex read the existing code and documentation. The working tree already contained an order controller, service, repository, request and response records, state rules, security edits and a V2 migration. Codex reviewed and extended that work, implemented the payment webhook, added a Python test signer and wrote integration tests and documentation.

@@ -43,6 +43,12 @@ public class AuthService {
         checkPasswordLength(request.password());
         UserAccount account = new UserAccount(request.name().strip(), normalize(request.email()),
                 passwords.encode(request.password()), request.role());
+        if (request.pickup() != null) {
+            if (request.role() != Role.RESTAURANT) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pickup requires a restaurant");
+            }
+            account.setPickup(request.pickup().lat(), request.pickup().lng());
+        }
         try {
             accounts.saveAndFlush(account);
         } catch (DataIntegrityViolationException ex) {
