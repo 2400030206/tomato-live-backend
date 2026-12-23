@@ -1,5 +1,9 @@
 # AI usage
 
+### Day 3 quality check follow-up
+
+Codex traced the failed GitHub check to three SonarCloud findings. It scoped the migration update, preserved the fingerprint column's fixed width and restricted the local signer's destination. Because two SQL files had already run, Codex checked the original and revised Flyway checksums and tested a targeted compatibility script on an isolated upgrade. It left Flyway validation and the SonarCloud quality gate enabled.
+
 ## Day 3 — rider locations and dispatch
 
 The developer requested M3 and M4, transaction and concurrency safeguards, real container tests, documentation, one commit and a push to the configured repository. Codex inspected the existing Spring Boot project, Flyway migrations, JWT rules, actor creation, order state machine, tests and Git history. The developer confirmed that offers should return the same order UUID as checkout. Offer IDs use a database sequence.

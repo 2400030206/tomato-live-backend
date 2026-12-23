@@ -10,7 +10,8 @@ ALTER TABLE rider_profiles ADD COLUMN last_seen_at TIMESTAMP WITH TIME ZONE;
 ALTER TABLE rider_profiles ADD COLUMN occupied INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE rider_profiles ADD CONSTRAINT within_capacity CHECK (occupied BETWEEN 0 AND capacity);
 -- Pre-migration coordinates have no reliable freshness timestamp.
-UPDATE rider_profiles SET online = FALSE, latitude = NULL, longitude = NULL;
+UPDATE rider_profiles SET online = FALSE, latitude = NULL, longitude = NULL
+WHERE last_seen_at IS NULL AND (online OR latitude IS NOT NULL OR longitude IS NOT NULL);
 ALTER TABLE rider_profiles ADD CONSTRAINT online_has_heartbeat CHECK (NOT online OR last_seen_at IS NOT NULL);
 CREATE INDEX rider_freshness ON rider_profiles (online, last_seen_at);
 

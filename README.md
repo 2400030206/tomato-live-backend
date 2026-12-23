@@ -27,7 +27,17 @@ $rng.Dispose()
 
 **Upgrading from Day 1** — keep your existing database and service credentials. Add `PAYMENT_WEBHOOK_SECRET` to your private configuration or set it in the shell before starting Compose. If it is empty, the app starts and the webhook returns 503. The service uses the literal UTF-8 value. Keep it separate from the JWT key. Flyway applies V2 automatically on startup.
 
-**Upgrading from Day 2** — Flyway applies V3 and the PostgreSQL V4 index automatically. Existing READY orders enter the outbox. Old positions have no reliable heartbeat time, so those riders must send a new location. Compose now keeps RabbitMQ data in `rabbitdata`. Keep the existing service credentials when reusing volumes.
+**Existing Day 2 or early Day 3 PostgreSQL databases** — before the first upgrade, back up the database and stop the old app. The original V2 and V3 scripts have different Flyway checksums. The [one-time compatibility script](scripts/align_day3_migrations.sql) updates only the two known original history entries. It does not rerun either migration. New databases skip this step.
+
+```powershell
+docker compose stop app
+docker compose up -d --wait postgres
+Get-Content -Raw scripts/align_day3_migrations.sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+
+V2 now spells the fixed-length fingerprint type as `CHARACTER(64)`. V3 skips writing rider rows already offline with no coordinates. The resulting data is the same. Flyway still checks all migrations at startup. Investigate any other checksum mismatch before continuing.
+
+When upgrading from Day 2, Flyway applies V3 and the PostgreSQL V4 index automatically. Existing READY orders enter the outbox. Old positions have no reliable heartbeat time, so those riders must send a new location. Compose now keeps RabbitMQ data in `rabbitdata`. Keep the existing service credentials when reusing volumes.
 
 For an isolated competition instance, inject the organizer-provided value through `PAYMENT_WEBHOOK_SECRET` and set `ENABLE_EVAL_HOOKS=true` **before starting**. Anyone who can reach the enabled hook can create test accounts. Keep it disabled elsewhere. Change `APP_PORT`, `POSTGRES_PORT`, `REDIS_PORT` or `RABBITMQ_PORT` if a host port is occupied.
 
@@ -223,7 +233,7 @@ $orderId = Read-Host "Paste the ID of your PLACED order"
 python scripts/sign_webhook.py $orderId 150.00 --event-id evt_42 --send
 ```
 
-The script reads only `TOMATO_LOCAL_TEST_SECRET` for signing. It posts to `127.0.0.1` on port 8080. Use `--port` for another local port. Repeating that command returns 409. Omit `--event-id` for a new random event ID. Omit `--send` to print the header and body for inspection. Treat the signed request as sensitive while it is valid.
+The script reads only `TOMATO_LOCAL_TEST_SECRET` for signing. It posts to `127.0.0.1` on port 8080 by default. Use `--port 18080` for the alternate local listener. For another port, set `APP_PORT` in the signer's environment to the trusted application port and pass the same value to `--port`. An unapproved CLI port is rejected before connecting. Repeating a successful command returns 409. Omit `--event-id` for a new random event ID. Omit `--send` to print the header and body for inspection. Treat the signed request as sensitive while it is valid.
 
 ## Build and test locally
 
@@ -231,6 +241,7 @@ Install a JDK 21, set `JAVA_HOME` and start Docker for the full suite. The wrapp
 
 ```powershell
 .\mvnw.cmd clean verify
+python -B -m unittest discover -s scripts -v
 ```
 
 Tests generate independent keys and need no local `.env`. `DispatchIntegrationTest` always uses Testcontainers with PostgreSQL 16, Redis 7 and RabbitMQ 4, applies the real migrations and waits through one full 30-second deadline. Run it alone with `.\mvnw.cmd "-Dtest=DispatchIntegrationTest" test`. A deliberately malformed message produces an expected listener warning during the dead-letter test.

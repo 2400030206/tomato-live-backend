@@ -9,13 +9,27 @@ import time
 import uuid
 
 
+def local_port(parser, requested):
+    """Select only a known Tomato Live listener, never a port supplied solely by the CLI."""
+    if requested == 8080:
+        return 8080
+    if requested == 18080:
+        return 18080
+    configured = os.getenv("APP_PORT", "")
+    if re.fullmatch(r"[0-9]{1,5}", configured):
+        port = int(configured)
+        if 1 <= port <= 65535 and requested == port:
+            return port
+    parser.error("Use port 8080, 18080 or your explicitly configured APP_PORT")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("order_id", type=uuid.UUID)
     parser.add_argument("amount", help="Order total, e.g. 150.00")
     parser.add_argument("--event-id", default="evt_" + uuid.uuid4().hex)
     parser.add_argument("--send", action="store_true", help="POST to 127.0.0.1 instead of printing")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, default=8080, help="8080, 18080 or the configured APP_PORT")
     args = parser.parse_args()
 
     # Deliberately separate from the server's deployment credentials.
@@ -38,7 +52,8 @@ def main():
         print(body.decode("utf-8"), end="")
         return
 
-    connection = http.client.HTTPConnection("127.0.0.1", args.port, timeout=10)
+    port = local_port(parser, args.port)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         connection.request("POST", "/api/payments/webhook", body,
                            {"Content-Type": "application/json", "X-Signature": signature})
