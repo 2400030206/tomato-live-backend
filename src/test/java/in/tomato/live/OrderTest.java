@@ -4,6 +4,7 @@ import in.tomato.live.account.Role;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.HashMap;
 import java.util.List;
@@ -11,12 +12,22 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class OrderTest extends CheckoutApiTest {
+    @Test
+    void shortFingerprintsCannotBeSilentlyPadded() throws Exception {
+        UUID order = placed();
+        assertThatThrownBy(() -> jdbc.update("UPDATE orders SET request_fingerprint = ? WHERE id = ?",
+                "a".repeat(63), order)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT request_fingerprint FROM orders WHERE id = ?", String.class, order))
+                .matches("[0-9a-f]{64}");
+    }
+
     @Test
     void duplicateRetriesReturnTheSameOrderAndChangedPayloadsConflict() throws Exception {
         var key = randomValue();

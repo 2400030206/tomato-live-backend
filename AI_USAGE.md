@@ -2,7 +2,7 @@
 
 ### Day 3 quality check follow-up
 
-Codex traced the failed GitHub check to three SonarCloud findings. It scoped the migration update, preserved the fingerprint column's fixed width and restricted the local signer's destination. Because two SQL files had already run, Codex checked the original and revised Flyway checksums and tested a targeted compatibility script on an isolated upgrade. It left Flyway validation and the SonarCloud quality gate enabled.
+Codex traced the failed GitHub check to three SonarCloud findings. It scoped the migration update and restricted the local signer's destination. SonarCloud still flagged the equivalent `CHARACTER` spelling, so Codex changed the column to `VARCHAR(64)` and added an exact-length check in V5. Because two SQL files had already run, Codex checked the original and revised Flyway checksums and tested a targeted compatibility script on an isolated upgrade. It left Flyway validation and the SonarCloud quality gate enabled.
 
 ## Day 3 — rider locations and dispatch
 

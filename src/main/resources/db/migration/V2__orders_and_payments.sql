@@ -3,7 +3,7 @@ CREATE TABLE orders (
     customer_id UUID NOT NULL REFERENCES user_accounts(id),
     restaurant_id UUID NOT NULL REFERENCES user_accounts(id),
     idempotency_key VARCHAR(128) NOT NULL,
-    request_fingerprint CHARACTER(64) NOT NULL,
+    request_fingerprint VARCHAR(64) NOT NULL,
     total NUMERIC(14, 2) NOT NULL CHECK (total > 0),
     delivery_address VARCHAR(500),
     status VARCHAR(16) NOT NULL CHECK (status IN

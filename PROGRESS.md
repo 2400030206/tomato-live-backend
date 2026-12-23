@@ -2,9 +2,9 @@
 
 ### Day 3 quality check follow-up
 
-SonarCloud identified an unqualified rider update, the spelling of a fixed-width SQL type and a CLI-controlled destination port in the local signer. V3 now updates only legacy profiles with state to clear. V2 uses the equivalent PostgreSQL `CHARACTER(64)` type. The signer accepts the two local application ports or a matching trusted `APP_PORT`.
+SonarCloud identified an unqualified rider update, a fixed-width SQL type and a CLI-controlled destination port in the local signer. V3 now updates only legacy profiles with state to clear. V2 uses `VARCHAR(64)` and V5 enforces the exact length for existing and new orders. The signer accepts the two local application ports or a matching trusted `APP_PORT`.
 
-All 62 Maven tests and three Python signer tests passed. An isolated Compose upgrade from the original Day 3 image verified the [one-time history alignment](scripts/align_day3_migrations.sql), a second execution, unchanged rider and order rows, startup validation and authenticated order retrieval.
+All 63 Maven tests and three Python signer tests passed. The extra regression test rejects a 63-character fingerprint. An isolated Compose upgrade from the original Day 3 image verified the [one-time history alignment](scripts/align_day3_migrations.sql), a second execution, protection of unknown checksums, unchanged rider and order rows, V5 startup validation and authenticated order retrieval.
 
 ## Day 3 — M3 and M4
 

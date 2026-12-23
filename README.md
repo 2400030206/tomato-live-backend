@@ -35,7 +35,7 @@ docker compose up -d --wait postgres
 Get-Content -Raw scripts/align_day3_migrations.sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
-V2 now spells the fixed-length fingerprint type as `CHARACTER(64)`. V3 skips writing rider rows already offline with no coordinates. The resulting data is the same. Flyway still checks all migrations at startup. Investigate any other checksum mismatch before continuing.
+V2 now uses `VARCHAR(64)` for order fingerprints. V3 skips writing rider rows already offline with no coordinates. V5 converts existing columns and enforces exactly 64 characters on all databases. Flyway still checks all migrations at startup. Investigate any other checksum mismatch before continuing.
 
 When upgrading from Day 2, Flyway applies V3 and the PostgreSQL V4 index automatically. Existing READY orders enter the outbox. Old positions have no reliable heartbeat time, so those riders must send a new location. Compose now keeps RabbitMQ data in `rabbitdata`. Keep the existing service credentials when reusing volumes.
 

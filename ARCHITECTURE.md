@@ -59,6 +59,8 @@ Flyway runs `V1__create_accounts_and_riders.sql`. Hibernate validates the result
 
 Flyway also applies `V2__orders_and_payments.sql`. It creates `orders`, `order_items`, `order_status_history` and `payment_events` without altering V1. V3 adds restaurant pickup coordinates, rider freshness and capacity accounting, `dispatch_outbox` and `delivery_offers`. It queues existing READY orders and clears positions with no heartbeat timestamp. V4 adds a PostgreSQL partial unique index for active offers. The H2 regression contexts load only the common migrations.
 
+V5 standardizes the fingerprint column on `VARCHAR(64)` and adds an exact-length constraint. A short value fails instead of receiving space padding. Older PostgreSQL installations need the [one-time V2 and V3 history alignment](README.md#run-with-docker-compose) before this upgrade.
+
 ### What happens when a customer retries?
 
 1. The customer ID comes from the JWT. The restaurant ID must identify a restaurant account. The service validates the order, sums item prices with `BigDecimal` and expresses money at two decimal places. PostgreSQL stores `NUMERIC(14,2)`. The mock checkout has no server-side catalogue to verify the customer's prices.
