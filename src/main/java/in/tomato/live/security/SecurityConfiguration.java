@@ -27,7 +27,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import java.io.IOException;
 
 @Configuration
-@OpenAPIDefinition(info = @Info(title = "Tomato Live", version = "3.0"))
+@OpenAPIDefinition(info = @Info(title = "Tomato Live", version = "4.0"))
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class SecurityConfiguration {
     @Bean
@@ -48,17 +48,18 @@ public class SecurityConfiguration {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.GET, "/docs", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/eval/actors", "/api/payments/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/restaurants", "/api/restaurants/search").hasRole("CUSTOMER")
-                        .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.POST, "/api/orders", "/api/support/ask").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/orders/*/track", "/api/orders/*/tracking").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.POST, "/api/riders/*/location",
                                 "/api/riders/*/offers/*/accept").hasRole("RIDER")
                         .requestMatchers(HttpMethod.GET, "/api/riders/*/offers").hasRole("RIDER")
                         .requestMatchers(HttpMethod.GET, "/api/orders/*").hasAnyRole("CUSTOMER", "RESTAURANT")
-                        .requestMatchers(HttpMethod.POST, "/api/orders/*/status").hasAnyRole("CUSTOMER", "RESTAURANT")
+                        .requestMatchers(HttpMethod.POST, "/api/orders/*/status").hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER")
                         .requestMatchers(HttpMethod.GET, "/api/auth/me")
                             .hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER", "ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

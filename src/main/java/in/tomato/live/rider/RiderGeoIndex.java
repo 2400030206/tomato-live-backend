@@ -1,7 +1,7 @@
 package in.tomato.live.rider;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.Metrics;
@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.UUID;
 
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class RiderGeoIndex {
     private static final List<String> KEYS = List.of("tomato:{riders}:geo", "tomato:{riders}:seen");
@@ -45,6 +44,13 @@ public class RiderGeoIndex {
             """, Long.class);
 
     private final StringRedisTemplate redis;
+    private final double radiusKm;
+
+    public RiderGeoIndex(StringRedisTemplate redis, @Value("${DISPATCH_RADIUS_KM:20100}") double radiusKm) {
+        if (!Double.isFinite(radiusKm) || radiusKm <= 0) throw new IllegalArgumentException("Invalid search radius");
+        this.redis = redis;
+        this.radiusKm = radiusKm;
+    }
 
     @TransactionalEventListener
     public void update(RiderLocationService.Updates updates) {
@@ -73,10 +79,10 @@ public class RiderGeoIndex {
     }
 
     public List<UUID> nearest(double latitude, double longitude) {
-        // No service radius was specified. Cover the globe and preserve GEOSEARCH distance order.
+        // The configured search radius never expands under load.
         var result = redis.opsForGeo().search(KEYS.getFirst(),
                 GeoReference.fromCoordinate(longitude, geoLatitude(latitude)),
-                new Distance(20100, Metrics.KILOMETERS), GeoSearchCommandArgs.newGeoSearchArgs().sortAscending());
+                new Distance(radiusKm, Metrics.KILOMETERS), GeoSearchCommandArgs.newGeoSearchArgs().sortAscending());
         return result.getContent().stream().map(hit -> UUID.fromString(hit.getContent().getName())).toList();
     }
 

@@ -1,5 +1,15 @@
 # AI usage
 
+## Day 4 — tracking, dispatch improvements and Tomato Support Agent
+
+Codex inspected the existing application, migrations, tests and previous contracts, ran a baseline and implemented the Java, SQL, configuration, documentation and tests in this update. It used the [OpenAI model description](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [function calling guide](https://developers.openai.com/api/docs/guides/function-calling) and [LangChain4j tool documentation](https://docs.langchain4j.dev/tutorials/tools/) to check model capabilities and Java integration. It also inspected the selected Java library signatures locally.
+
+The runtime agent has seven read-only tools. An optional hosted model chooses which tool to request. Java verifies order ownership, limits input vocabulary, enforces empty arguments, checks actual execution and builds the public answer from stored or calculated facts. A separate fallback uses those same facts. No new model was trained.
+
+Tests used controlled ChatModel responses and a loopback HTTP server with the OpenAI adapter. They covered actual tool methods, bad arguments, unsupported model claims, provider failures and customer isolation. The available credential failed the model access check with HTTP 401. A live model response remains unverified. Normal tests require no paid API call.
+
+During verification Codex corrected a PostgreSQL numeric conversion and a route that would have sent a rider too far back after pickup. It reran the full suite and verified cross-instance behavior on isolated Docker services. The user chose to preserve checkout UUIDs. Configuration, geographic assumptions, fallback rendering and route heuristics are documented in the repository for review.
+
 ### Day 3 quality check follow-up
 
 Codex traced the failed GitHub check to three SonarCloud findings. It scoped the migration update and restricted the local signer's destination. SonarCloud still flagged the equivalent `CHARACTER` spelling, so Codex changed the column to `VARCHAR(64)` and added an exact-length check in V5. Because two SQL files had already run, Codex checked the original and revised Flyway checksums and tested a targeted compatibility script on an isolated upgrade. It left Flyway validation and the SonarCloud quality gate enabled.

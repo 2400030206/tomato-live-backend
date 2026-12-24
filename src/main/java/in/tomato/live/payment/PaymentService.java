@@ -2,6 +2,8 @@ package in.tomato.live.payment;
 
 import in.tomato.live.order.OrderRepository;
 import in.tomato.live.order.OrderStatus;
+import in.tomato.live.tracking.TrackingNotice;
+import org.springframework.context.ApplicationEventPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +19,7 @@ import java.time.Instant;
 class PaymentService {
     private final OrderRepository orders;
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public void recordSuccess(PaymentEvent event, Instant signedAt) {
@@ -36,5 +39,6 @@ class PaymentService {
         if (inserted == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Event already processed or order already paid");
         }
+        events.publishEvent(TrackingNotice.order(order.id(), TrackingNotice.Type.ORDER_STATUS_CHANGED));
     }
 }

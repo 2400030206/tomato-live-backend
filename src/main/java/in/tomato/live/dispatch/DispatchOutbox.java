@@ -16,11 +16,19 @@ class DispatchOutbox {
         jdbc.update("INSERT INTO dispatch_outbox (order_id) VALUES (?)", order);
     }
 
-    void retryLater(UUID order) {
+    void retryLater(UUID order, int delayMillis) {
         jdbc.update("""
                 INSERT INTO dispatch_outbox (order_id, available_at)
-                VALUES (?, clock_timestamp() + INTERVAL '2 seconds')
+                VALUES (?, clock_timestamp() + ? * INTERVAL '1 millisecond')
+                """, order, delayMillis);
+        jdbc.update("""
+                UPDATE orders SET unmatched_since = clock_timestamp()
+                WHERE id = ? AND unmatched_since IS NULL
                 """, order);
+    }
+
+    void matched(UUID order) {
+        jdbc.update("UPDATE orders SET unmatched_since = NULL WHERE id = ? AND unmatched_since IS NOT NULL", order);
     }
 
     // A short standalone transaction leases one event. Network I/O holds no SQL locks.
@@ -29,8 +37,11 @@ class DispatchOutbox {
                 UPDATE dispatch_outbox SET attempts = attempts + 1,
                     available_at = clock_timestamp() + INTERVAL '30 seconds'
                 WHERE event_id = (
-                    SELECT event_id FROM dispatch_outbox WHERE available_at <= statement_timestamp()
-                    ORDER BY available_at, event_id LIMIT 1 FOR UPDATE SKIP LOCKED
+                    SELECT b.event_id FROM dispatch_outbox b JOIN order_status_history h
+                        ON h.order_id = b.order_id AND h.status = 'READY'
+                    WHERE b.available_at <= statement_timestamp()
+                    ORDER BY date_trunc('second', b.available_at), h.changed_at, b.event_id
+                    LIMIT 1 FOR UPDATE OF b SKIP LOCKED
                 )
                 RETURNING event_id
                 """, (rs, row) -> rs.getLong(1)).stream().findFirst();

@@ -69,7 +69,8 @@ public class OrderController {
     @Operation(summary = "Advance or cancel an order",
             description = "The restaurant advances a paid order one step at a time from PLACED to ACCEPTED, "
                     + "READY, PICKED_UP and DELIVERED. READY queues asynchronous dispatch. "
-                    + "Either owner can cancel PLACED or ACCEPTED.")
+                    + "The assigned rider may record pickup and delivery. Either owner can cancel PLACED, "
+                    + "ACCEPTED or an uncollected member of a confirmed two-order batch.")
     @ApiResponse(responseCode = "200", description = "Updated order", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Invalid status")
     @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")

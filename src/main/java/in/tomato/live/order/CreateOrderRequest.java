@@ -1,6 +1,8 @@
 package in.tomato.live.order;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import in.tomato.live.rider.Coordinates;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
@@ -23,7 +25,9 @@ public record CreateOrderRequest(
         @JsonProperty("restaurant_id") @NotNull UUID restaurantId,
         @Schema(example = "150.00") @Positive @Digits(integer = 12, fraction = 2) BigDecimal total,
         @Size(min = 1, max = 100) List<@Valid @NotNull Item> items,
-        @JsonProperty("delivery_address") @Size(max = 500) @Pattern(regexp = "[^\\x00]*") String deliveryAddress) {
+        @JsonProperty("delivery_address") @Size(max = 500) @Pattern(regexp = "[^\\x00]*") String deliveryAddress,
+        @JsonProperty("delivery_location") @JsonInclude(JsonInclude.Include.NON_NULL)
+        @Valid Coordinates deliveryLocation) {
 
     public record Item(@Schema(example = "Dosa") @NotBlank @Size(max = 120) @Pattern(regexp = "[^\\x00]*") String name,
                        @Schema(example = "2") @NotNull @Min(1) @Max(1000) Integer quantity,
@@ -45,6 +49,6 @@ public record CreateOrderRequest(
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid order total for the supplied items");
             }
         }
-        return new CreateOrderRequest(restaurantId, amount.setScale(2), lines, deliveryAddress);
+        return new CreateOrderRequest(restaurantId, amount.setScale(2), lines, deliveryAddress, deliveryLocation);
     }
 }

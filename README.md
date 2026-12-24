@@ -6,11 +6,11 @@ Real-time food delivery backend with intelligent rider dispatch, live tracking, 
 
 ## Current milestone
 
-Day 3 of India AI Open Round 2 adds rider location management (M3) and asynchronous dispatch (M4). A restaurant marking a paid order READY records a dispatch request in PostgreSQL. RabbitMQ workers then offer it to an online rider with room for another delivery. The existing accounts, restaurant search, order and signed payment APIs remain available.
+Day 4 adds customer-only live tracking and dynamic ETA (M5), Tomato Support Agent (M7), two-order batching, surge-aware dispatch and Redis rate limits. All run inside the existing Java 21 service. The earlier JWT, restaurant, checkout, payment, location and RabbitMQ dispatch APIs remain available. The hosted model is optional and disabled by default.
 
 ## Run with Docker Compose
 
-Use Docker Desktop or Docker Engine with Compose v2 or later. For a fresh local setup, copy `.env.example` to `.env` and fill all five blank values with **different** random secrets. For example, run `openssl rand -base64 32` once per value. Keep the file private. The following PowerShell alternative creates the file without printing any secrets and preserves an existing file.
+Use Docker Desktop or Docker Engine with Compose v2 or later. For a fresh local setup, copy `.env.example` to `.env` and fill the five local service and signing secrets (leave `OPENAI_API_KEY` empty for offline mode) with **different** random secrets. For example, run `openssl rand -base64 32` once per value. Keep the file private. The following PowerShell alternative creates the file without printing any secrets and preserves an existing file.
 
 ```powershell
 if (Test-Path .env) { throw "Keep your existing .env" }
@@ -35,7 +35,7 @@ docker compose up -d --wait postgres
 Get-Content -Raw scripts/align_day3_migrations.sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
-V2 now uses `VARCHAR(64)` for order fingerprints. V3 skips writing rider rows already offline with no coordinates. V5 converts existing columns and enforces exactly 64 characters on all databases. Flyway still checks all migrations at startup. Investigate any other checksum mismatch before continuing.
+V2 now uses `VARCHAR(64)` for order fingerprints. V3 skips writing rider rows already offline with no coordinates. V5 converts existing columns and enforces exactly 64 characters on all databases. V6 adds nullable delivery coordinates, timing evidence and batch history. Flyway still checks all migrations at startup. Investigate any other checksum mismatch before continuing.
 
 When upgrading from Day 2, Flyway applies V3 and the PostgreSQL V4 index automatically. Existing READY orders enter the outbox. Old positions have no reliable heartbeat time, so those riders must send a new location. Compose now keeps RabbitMQ data in `rabbitdata`. Keep the existing service credentials when reusing volumes.
 
@@ -47,7 +47,7 @@ docker compose up --build -d --wait
 docker compose ps
 ```
 
-Open [Swagger UI](http://localhost:8080/docs) or [OpenAPI JSON](http://localhost:8080/v3/api-docs). Use the port in `APP_PORT` if you changed it. Run `docker compose down` to stop the services and keep the PostgreSQL volume. PostgreSQL initializes its credentials when the volume is created.
+Open [Swagger UI](http://localhost:18080/docs) or [OpenAPI JSON](http://localhost:18080/v3/api-docs). Use the port in `APP_PORT` if you changed it. Run `docker compose down` to stop the services and keep the PostgreSQL volume. PostgreSQL initializes its credentials when the volume is created.
 
 ## Use the APIs
 
@@ -61,7 +61,7 @@ Open [Swagger UI](http://localhost:8080/docs) or [OpenAPI JSON](http://localhost
 | `GET /api/restaurants/search?name=Paradise` | 200 with all matching restaurants or `[]` | Customer JWT |
 | `POST /api/orders` | 201 on creation, 200 on a matching retry | Customer JWT and `Idempotency-Key` |
 | `GET /api/orders/{id}` | 200 with order, payment flag and history | Ordering customer or named restaurant |
-| `POST /api/orders/{id}/status` | 200 with updated order and history | Named restaurant, or ordering customer for cancellation |
+| `POST /api/orders/{id}/status` | 200 with updated order and history | Named restaurant, assigned rider for pickup and delivery, or ordering customer for cancellation |
 | `POST /api/payments/webhook` | 200 with the order ID and `paid: true` | Provider signature in `X-Signature` |
 | `POST /api/riders/{id}/location` | 200 with `last_seen_at` | This rider's JWT |
 | `GET /api/riders/{id}/offers` | 200 with `{"offers":[]}` or pending offers | This rider's JWT |
@@ -129,8 +129,8 @@ Restaurants can share a name, so use `id` as the unique key in a frontend. No ma
 For a command-line search, set `CUSTOMER_TOKEN` to the JWT in your shell and use your configured app port.
 
 ```sh
-curl -H "Authorization: Bearer $CUSTOMER_TOKEN" "http://localhost:8080/api/restaurants"
-curl -H "Authorization: Bearer $CUSTOMER_TOKEN" "http://localhost:8080/api/restaurants/search?name=Paradise"
+curl -H "Authorization: Bearer $CUSTOMER_TOKEN" "http://localhost:18080/api/restaurants"
+curl -H "Authorization: Bearer $CUSTOMER_TOKEN" "http://localhost:18080/api/restaurants/search?name=Paradise"
 ```
 
 In PowerShell, with `CUSTOMER_TOKEN` set and Compose running, these commands use the published app port.
@@ -165,9 +165,11 @@ The service accepts 1–100 item lines with quantities of 1–1,000. It adds up 
 | --- | --- | --- |
 | PLACED | ACCEPTED after payment, or CANCELLED | CANCELLED |
 | ACCEPTED | READY or CANCELLED | CANCELLED |
-| READY | PICKED_UP | None |
+| READY | PICKED_UP or batch cancellation | Batch cancellation only |
 | PICKED_UP | DELIVERED | None |
 | DELIVERED or CANCELLED | None | None |
+
+The assigned rider can also submit PICKED_UP and DELIVERED. An uncollected READY order in a confirmed pair can be cancelled by either owner. That releases one slot and preserves the other order. Ordinary orders keep their earlier cutoff.
 
 The [challenge copy](https://github.com/user-no-18/Tomato-Live/blob/5cb716ac14643756bde3e85a29d89e56d2b79e32/Problem-statement.txt#L10-L25) leaves cancellation timing and actor permissions open. Cancellation preserves any payment record. There is no automatic refund. An illegal step returns 409, an unrelated account gets 403 and a missing order returns 404.
 
@@ -196,10 +198,106 @@ The [browser helper](scripts/rider_location.mjs) requests a fresh position every
 ```
 
 5. Send `POST /api/riders/{id}/offers/1/accept` with the actual offer ID and no body. The **30 seconds start when the worker creates the offer**. Polling does not reset the timer. An expired, already handled or offline acceptance returns 409. Another rider's path returns 403 and an unknown offer on your own path returns 404.
-6. To try reassignment, let the first offer expire instead. The second rider should see a new ID. Each rider gets at most one attempt per order. With no untried eligible rider, the order stays READY and the worker checks again after two seconds.
-7. As the restaurant, advance to PICKED_UP and DELIVERED. An accepted offer occupies one slot until delivery. For compatibility the restaurant can still record a manual pickup without an assignment. That closes any pending offer and stops dispatch.
+6. To try reassignment, let the first offer expire instead. The second rider should see a new ID. Each rider gets at most one attempt per order. With no untried eligible rider, the order stays READY and the worker retries after 0.75–2 seconds depending on demand.
+7. As the restaurant, advance to PICKED_UP and DELIVERED. An accepted offer occupies one slot until delivery or valid batch cancellation. For compatibility the restaurant can still record a manual pickup without an assignment. That closes any pending offer and stops dispatch.
 
 See the [sequence diagrams, lock order and recovery guide](ARCHITECTURE.md#rider-location-and-dispatch) for the database guarantees and failure cases.
+
+### Track a delivery
+
+Use [Swagger](http://localhost:18080/docs) to authorize as CUSTOMER. Create an order using the earlier checkout instructions. The optional `delivery_location` uses the same validators as rider coordinates. Replace the sample restaurant UUID with a restaurant that has a known pickup.
+
+```json
+{
+  "restaurant_id": "a01f4c82-7208-432c-950e-32f5604d3c90",
+  "total": 150,
+  "delivery_location": {"lat": 17.405, "lng": 78.4867}
+}
+```
+
+1. In **tracking-controller**, execute `GET /api/orders/{id}/tracking` with the returned order UUID. Before payment, expect PLACED, `paid=false`, `eta_minutes=null` and `eta_basis=PAYMENT_PENDING`.
+2. Leave the customer stream open in another terminal. Use the same checkout ID and customer token in the shell variables below. Browser Swagger UI may buffer a streaming response.
+3. Pay, advance to READY, accept as the rider and send more GPS fixes as above. Watch assignment, location and ETA change. After 60 seconds of silence, the location disappears and the ETA becomes unavailable. Delivery sends a terminal event with zero remaining minutes. A valid cancellation sends its own terminal event.
+4. Reconnect to receive the latest state. A missing or invalid token gives 401. A different customer's token or another role gives 403. An unknown order gives 404.
+
+**Windows PowerShell**
+
+```powershell
+$base = "http://localhost:18080"
+$orderId = Read-Host "Order UUID"
+$headers = @{Authorization = "Bearer $env:CUSTOMER_TOKEN"}
+Invoke-RestMethod -Headers $headers -Uri "$base/api/orders/$orderId/tracking"
+curl.exe -N -H "Accept: text/event-stream" -H "Authorization: Bearer $env:CUSTOMER_TOKEN" "$base/api/orders/$orderId/track"
+```
+
+**curl in a POSIX shell**
+
+```sh
+curl -N -H "Authorization: Bearer $CUSTOMER_TOKEN" -H "Accept: text/event-stream" \
+  "http://localhost:18080/api/orders/$ORDER_ID/track"
+```
+
+An abbreviated SSE frame for an unpaid order looks like this.
+
+```text
+id:eb1f28bf-83a0-4f50-93d3-2272714fc74c
+event:ORDER_SNAPSHOT
+data:{"order_id":"7fa8381b-bdea-4c10-8858-4fc00d07b4fe","status":"PLACED","paid":false,"eta_minutes":null,"eta_basis":"PAYMENT_PENDING","location_stale":false}
+
+```
+
+Frames also carry a timestamp, delay evidence and, when available, the assigned rider's last fresh fix and remaining road distance. Heartbeats refresh state every 15 seconds. Streams time out after 1,800 seconds by default. Reopen with a valid JWT. A textual address is never converted into coordinates. A `PARTIAL_` estimate omits travel to the pickup while the rider is unknown.
+
+### Ask Tomato Support Agent
+
+With the customer JWT, choose **support-controller** and `POST /api/support/ask`.
+
+```json
+{"order_id":"7fa8381b-bdea-4c10-8858-4fc00d07b4fe","question":"Has my payment succeeded?"}
+```
+
+An unpaid example with the hosted model disabled returns the following.
+
+```json
+{
+  "order_id":"7fa8381b-bdea-4c10-8858-4fc00d07b4fe",
+  "question":"Has my payment succeeded?",
+  "answer":"No payment has been verified.",
+  "status":"PLACED",
+  "eta_minutes":null,
+  "delay_reason":"PAYMENT_PENDING",
+  "response_source":"GROUNDED_FALLBACK"
+}
+```
+
+When enabled, [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) can request `getPaymentStatus()`. LangChain4j executes it against the authorized order and returns `{"verified":false}` for this example. Java validates the tool selection, renders the answer and labels a successful exchange `AI_TOOL_CALL`. Try “Why is my order late?” for `getDelayReason()`, “When will it arrive?” for `getEstimatedDeliveryTime()`, or “Show my order timeline” for `getOrderTimeline()`. Status, rider freshness and assignment have dedicated tools too.
+
+**Hosted setup**
+
+1. Leave `AI_ENABLED=false` for local development. For hosted support set `AI_ENABLED=true`, provide `OPENAI_API_KEY` privately and select a tool-capable `OPENAI_MODEL` (default `gpt-4.1-mini`). Use a secret store for deployment. The service needs outbound HTTPS access to OpenAI. No local inference server is required.
+2. Run `docker compose config --quiet` and `docker compose up -d --build --wait app`. Check `ai_configured` under the ADMIN tracking statistics. This indicates configuration only.
+3. To opt into a real provider request, set the key in the Maven process environment and run `.\mvnw.cmd "-Dtest=OpenAiSmokeIT" test` in PowerShell. This test can consume paid quota. It requires an actual payment-tool invocation and a verified answer. The ordinary test suite uses controlled doubles.
+4. Empty credentials, slow service, quota errors, overload, unapproved arguments, missing calls or invalid replies produce `GROUNDED_FALLBACK`. Both paths require the same order owner and a question of 1–500 characters. Replies use English. Limited Telugu keywords are recognized by the fallback.
+
+### Dispatch and operations
+
+- **Batching** starts with normal nearest-rider dispatch. For a capacity-two rider at (17.385, 78.4867), try two paid READY orders from that pickup to latitudes 17.405 and 17.415 at the same longitude. Accept both offers. Each customer sees only their own order and ETA. Deliver one to release one slot. Missing route coordinates retain ordinary capacity-based dispatch.
+- **Surge** divides unassigned READY orders by free slots on fresh riders. For 40 orders and 25 slots, 1.6 is HIGH. A positive backlog with zero slots is CRITICAL and the ratio is null. Demand adjusts retry timing. Dispatch keeps the radius, capacity and 30-second acceptance window.
+- **Limits** use Redis token buckets shared across instances. Login and registration each allow 10 requests per minute per client address, evaluation 60. Per authenticated account, defaults are 300 checkouts, 10 questions, 60 GPS updates and 30 stream opens per minute, with up to five simultaneous streams. The checkout budget accommodates a 300-order burst. HTTP 429 includes `Retry-After` in seconds. A Redis error permits the request and increments an outage counter. Dispatch still requires a successful GEO search.
+- **ADMIN** users can open **admin-controller** with a separately provisioned admin JWT. `GET /api/admin/dashboard` summarizes orders, supply and instance counters. The routes `/api/admin/dispatch/stats`, `/api/admin/delays`, `/api/admin/surge` and `/api/admin/tracking/stats` give dispatch timing, classified delays, demand and local counters respectively. Public registration cannot grant ADMIN.
+
+| Configuration in [.env.example](.env.example) | Defaults and meaning |
+| --- | --- |
+| `APP_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `RABBITMQ_PORT` | 18080, 15432, 6379, 5672 on the host |
+| `AI_TIMEOUT_SECONDS`, `AI_MAX_TOOL_CALLS`, `AI_MAX_OUTPUT_TOKENS` | 15 seconds overall, 5 tools, 300 tokens per model response |
+| `SSE_HEARTBEAT_SECONDS`, `SSE_TIMEOUT_SECONDS` | 15 and 1800 seconds |
+| `ETA_*` | 25 km/h, road factor 1.3, 15 minutes prep, 2 pickup, 1 delivery, 10-minute pickup deadline |
+| `BATCHING_ENABLED`, `BATCH_MAX_*` | Enabled, two orders, pickups within 1.5 km, drops within 3 km, up to 2 km and 8 minutes extra |
+| `SURGE_ENABLED`, `SURGE_HIGH_THRESHOLD`, `SURGE_CRITICAL_THRESHOLD` | Enabled, HIGH at 1.0 and CRITICAL at 2.0 |
+| `DISPATCH_RADIUS_KM` | 20100 for legacy coverage. Set a city-specific service radius for deployment |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_*` | Enabled, per-route budgets and connection cap as above |
+
+**Operational limits** include estimated travel without live road or traffic data, best-effort Redis notifications, in-process SSE queues and metrics, and no historical SSE replay. A reconnect reads current PostgreSQL state. Test at expected peak load before promising a throughput or latency target. See [architecture](ARCHITECTURE.md) for recovery and scaling.
 
 ### Payment webhook
 
@@ -230,10 +328,10 @@ $env:TOMATO_LOCAL_TEST_SECRET = python -c "import secrets; print(secrets.token_h
 $env:PAYMENT_WEBHOOK_SECRET = $env:TOMATO_LOCAL_TEST_SECRET
 docker compose up --build -d --wait
 $orderId = Read-Host "Paste the ID of your PLACED order"
-python scripts/sign_webhook.py $orderId 150.00 --event-id evt_42 --send
+python scripts/sign_webhook.py $orderId 150.00 --event-id evt_42 --port 18080 --send
 ```
 
-The script reads only `TOMATO_LOCAL_TEST_SECRET` for signing. It posts to `127.0.0.1` on port 8080 by default. Use `--port 18080` for the alternate local listener. For another port, set `APP_PORT` in the signer's environment to the trusted application port and pass the same value to `--port`. An unapproved CLI port is rejected before connecting. Repeating a successful command returns 409. Omit `--event-id` for a new random event ID. Omit `--send` to print the header and body for inspection. Treat the signed request as sensitive while it is valid.
+The script reads only `TOMATO_LOCAL_TEST_SECRET` for signing. It posts to `127.0.0.1` on port 8080 by default. Use `--port 18080` for the Compose listener. For another port, set `APP_PORT` in the signer's environment to the trusted application port and pass the same value to `--port`. An unapproved CLI port is rejected before connecting. Repeating a successful command returns 409. Omit `--event-id` for a new random event ID. Omit `--send` to print the header and body for inspection. Treat the signed request as sensitive while it is valid.
 
 ## Build and test locally
 
@@ -244,11 +342,25 @@ Install a JDK 21, set `JAVA_HOME` and start Docker for the full suite. The wrapp
 python -B -m unittest discover -s scripts -v
 ```
 
-Tests generate independent keys and need no local `.env`. `DispatchIntegrationTest` always uses Testcontainers with PostgreSQL 16, Redis 7 and RabbitMQ 4, applies the real migrations and waits through one full 30-second deadline. Run it alone with `.\mvnw.cmd "-Dtest=DispatchIntegrationTest" test`. A deliberately malformed message produces an expected listener warning during the dead-letter test.
+Tests generate independent keys and need no local `.env`. `DispatchIntegrationTest` and `LiveTrackingTest` use Testcontainers with PostgreSQL 16, Redis 7 and RabbitMQ 4, and apply the real migrations. The dispatch suite waits through one full 30-second deadline. Run it alone with `.\mvnw.cmd "-Dtest=DispatchIntegrationTest" test`. A deliberately malformed message produces an expected listener warning during the dead-letter test.
 
-The earlier MockMvc tests default to H2 in PostgreSQL mode with workers disabled. To run those against PostgreSQL too, set `TEST_DATABASE_URL` to a JDBC URL for an **empty test database** and supply `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD`. Flyway's changes persist there. For a limited regression run without Docker use `.\mvnw.cmd "-Dtest=!DispatchIntegrationTest" test`.
+The earlier MockMvc tests default to H2 in PostgreSQL mode with workers disabled. To run those against PostgreSQL too, set `TEST_DATABASE_URL` to a JDBC URL for an **empty test database** and supply `TEST_DATABASE_USER` and `TEST_DATABASE_PASSWORD`. Flyway's changes persist there. For a limited regression run without Docker use `.\mvnw.cmd "-Dtest=!DispatchIntegrationTest,!LiveTrackingTest" test`.
 
 The executable is `target/tomato-live.jar`. For a local JVM, run `docker compose up -d --wait postgres redis rabbitmq`, export the variables from your private configuration into your shell and run `java -jar target/tomato-live.jar`. Compose reads `.env` automatically. A direct Java process uses shell variables and Spring Boot's `SERVER_PORT` for the HTTP port.
+
+### Verification on 24 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Pre-change PostgreSQL regression suite | 63 Maven tests passed |
+| Day 4 `clean verify` with PostgreSQL for the regression suite | 92 passed, zero skipped or failed |
+| Day 4 default `clean verify` with H2 for earlier API tests | 92 passed, zero skipped or failed |
+| Dispatch and tracking in both builds | PostgreSQL 16, Redis 7 and RabbitMQ 4 Testcontainers, including concurrent requests and a real HTTP SSE connection |
+| Python signer | 3 tests passed |
+| Two isolated Docker app instances | Cross-instance 429 and tracking passed. A real order went from 17 estimated minutes at pickup to 4 after a GPS fix to 0 at delivery. The stream closed and the rider had zero occupied slots |
+| Hosted OpenAI | **UNVERIFIED**. Model access returned 401. The Java tools and local HTTP provider simulation passed. The deployment uses grounded fallback |
+
+The 300-order checkout test verifies the default throttle allows that burst. Sustained city throughput and thousands of streaming clients remain unmeasured.
 
 ## Interview questions
 

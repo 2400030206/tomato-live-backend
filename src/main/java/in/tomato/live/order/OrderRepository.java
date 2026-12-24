@@ -26,11 +26,13 @@ public class OrderRepository {
             rs.getString("request_fingerprint"));
 
     boolean insert(UUID id, UUID customer, String key, String fingerprint, CreateOrderRequest request) {
+        var destination = request.deliveryLocation();
         int inserted = jdbc.update("""
                 INSERT INTO orders (id, customer_id, restaurant_id, idempotency_key,
-                                    request_fingerprint, total, delivery_address, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'PLACED') ON CONFLICT DO NOTHING
-                """, id, customer, request.restaurantId(), key, fingerprint, request.total(), request.deliveryAddress());
+                                    request_fingerprint, total, delivery_address, delivery_latitude, delivery_longitude, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLACED') ON CONFLICT DO NOTHING
+                """, id, customer, request.restaurantId(), key, fingerprint, request.total(), request.deliveryAddress(),
+                destination == null ? null : destination.lat(), destination == null ? null : destination.lng());
         if (inserted == 0) {
             return false;
         }

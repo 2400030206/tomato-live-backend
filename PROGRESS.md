@@ -1,5 +1,25 @@
 # Tomato Live progress
 
+## Day 4 — M5, M7 and three dispatch and operations bonuses
+
+**24 December 2026**. The initial PostgreSQL run passed all 63 existing tests. The earlier JWT, evaluation, restaurant, checkout, payment, location, queue and concurrency features were present. No pre-existing compilation error blocked this work. Restaurant pickup columns already existed. Customer delivery GPS, ETA baselines, live updates, model tools, route evaluation, demand-aware retries and distributed throttling were added in this milestone.
+
+- Added authenticated SSE and JSON tracking, Redis notices after commit, per-order heartbeats, bounded writes and deterministic ETA and delay evidence.
+- Implemented authorized support with seven LangChain4j tools, an optional OpenAI adapter and grounded fallback. Added two-order route evaluation, shared Redis request budgets and five ADMIN metrics routes.
+- Kept V1–V5 intact. Backed up the existing database, applied the earlier targeted V2/V3 history alignment, and verified Flyway V5 and V6. Account, order, item, history and payment data matched the pre-upgrade comparison.
+- Fixed an aggregate type conversion in surge reporting and added a distance check for an already collected order. The first isolated multi-server check lost the test broker. Repeating with an explicit RabbitMQ readiness check verified the complete flow.
+
+| Verification | Result |
+| --- | --- |
+| Default and PostgreSQL `clean verify` | 92 passed in each run, zero failures, errors or skips. Both used real PostgreSQL, Redis and RabbitMQ for dispatch and live tracking |
+| Test coverage added | 13 live tracking, routing and operations tests, 10 agent tests, 2 support API tests, 3 ETA and delay tests and 1 Redis failure test |
+| Python signer | 3 passed |
+| Docker and Swagger | Configuration valid, image built, all four services healthy, API docs served. All eight added routes returned 401 without authentication |
+| Isolated two-instance Docker test | Signed payment, dispatch, cross-instance tracking and 429, fallback, pickup, movement, delivery, stream completion and zero held slots passed |
+| Hosted OpenAI | UNVERIFIED after HTTP 401 on the model access check. Explicit smoke test remains available |
+
+Next validation targets are live provider access, real-world route calibration, sustained peak throughput, reverse-proxy streaming and slow-client load.
+
 ### Day 3 quality check follow-up
 
 SonarCloud identified an unqualified rider update, a fixed-width SQL type and a CLI-controlled destination port in the local signer. V3 now updates only legacy profiles with state to clear. V2 uses `VARCHAR(64)` and V5 enforces the exact length for existing and new orders. The signer accepts the two local application ports or a matching trusted `APP_PORT`.

@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import in.tomato.live.account.Role;
 import in.tomato.live.account.UserAccountRepository;
 import in.tomato.live.dispatch.DispatchService;
+import in.tomato.live.tracking.TrackingNotice;
+import in.tomato.live.tracking.TrackingService;
+import org.springframework.context.ApplicationEventPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -25,6 +28,8 @@ public class OrderService {
     private final UserAccountRepository accounts;
     private final ObjectMapper mapper;
     private final DispatchService dispatch;
+    private final TrackingService tracking;
+    private final ApplicationEventPublisher events;
 
     public record Placement(OrderResponse order, boolean created) {}
 
@@ -80,11 +85,16 @@ public class OrderService {
     @Transactional
     public OrderResponse change(UUID id, Actor actor, OrderStatus next) {
         var order = orders.lock(id);
-        actor.requireOwner(order);
-        if (next != OrderStatus.CANCELLED && actor.role() != Role.RESTAURANT) {
+        boolean delivering = next == OrderStatus.PICKED_UP || next == OrderStatus.DELIVERED;
+        UUID rider = delivering || next == OrderStatus.CANCELLED ? tracking.facts(id).rider() : null;
+        boolean assigned = delivering && actor.role() == Role.RIDER && actor.id().equals(rider);
+        if (!assigned) actor.requireOwner(order);
+        if (!assigned && next != OrderStatus.CANCELLED && actor.role() != Role.RESTAURANT) {
             throw new ResponseStatusException(FORBIDDEN, "Only the owning restaurant can advance this order");
         }
-        if (!order.status().allows(next)) {
+        boolean batchCancellation = next == OrderStatus.CANCELLED && order.status() == OrderStatus.READY
+                && rider != null && dispatch.lockBatchMember(id);
+        if (!batchCancellation && !order.status().allows(next)) {
             throw new ResponseStatusException(CONFLICT, "Cannot change " + order.status() + " to " + next);
         }
         if (next == OrderStatus.ACCEPTED && !orders.isPaid(id)) {
@@ -92,6 +102,13 @@ public class OrderService {
         }
         orders.changeStatus(id, next, actor.id());
         dispatch.statusChanged(id, next);
+        if (next == OrderStatus.ACCEPTED || next == OrderStatus.PICKED_UP) tracking.captureDeadline(id);
+        events.publishEvent(new TrackingNotice(id, rider, switch (next) {
+            case PICKED_UP -> TrackingNotice.Type.ORDER_PICKED_UP;
+            case DELIVERED -> TrackingNotice.Type.ORDER_DELIVERED;
+            case CANCELLED -> TrackingNotice.Type.ORDER_CANCELLED;
+            default -> TrackingNotice.Type.ORDER_STATUS_CHANGED;
+        }));
         return orders.response(orders.find(id));
     }
 }

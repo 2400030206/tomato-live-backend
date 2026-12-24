@@ -57,6 +57,16 @@ spring:
       accept-float-as-int: false
 
 tomato:
+  sse:
+    heartbeat-seconds: ${SSE_HEARTBEAT_SECONDS:15}
+    timeout-seconds: ${SSE_TIMEOUT_SECONDS:1800}
+  eta:
+    speed: ${ETA_AVERAGE_SPEED_KMPH:25}
+    road-factor: ${ETA_ROAD_DISTANCE_FACTOR:1.3}
+    preparation: ${ETA_PREPARATION_MINUTES:15}
+    pickup: ${ETA_PICKUP_BUFFER_MINUTES:2}
+    delivery: ${ETA_DELIVERY_BUFFER_MINUTES:1}
+    pickup-deadline: ${ETA_PICKUP_DEADLINE_MINUTES:10}
   dispatch:
     pickup-latitude: ${DEFAULT_PICKUP_LAT:17.385}
     pickup-longitude: ${DEFAULT_PICKUP_LNG:78.4867}
