@@ -11,23 +11,8 @@ import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
 
 import aiohttp
-
-
-def validated_base_url(value):
-    parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
-        raise argparse.ArgumentTypeError("base URL must be HTTP(S) without credentials")
-    hostname = (parsed.hostname or "").lower().rstrip(".")
-    if not hostname or parsed.query or parsed.fragment:
-        raise argparse.ArgumentTypeError("base URL must not contain a query or fragment")
-    if hostname not in ("localhost", "127.0.0.1", "::1") and not hostname.endswith(".onrender.com"):
-        raise argparse.ArgumentTypeError("base URL must be localhost or an *.onrender.com HTTPS deployment")
-    if parsed.scheme == "http" and hostname not in ("localhost", "127.0.0.1", "::1"):
-        raise argparse.ArgumentTypeError("non-local deployments must use HTTPS")
-    return value.rstrip("/")
 
 
 def validated_report_path(value):
@@ -61,6 +46,7 @@ async def request(session, method, url, headers=None, json_body=None, data=None,
 
 
 async def run(args):
+    base_url = "http://localhost:18080"
     secret = os.environ.get("PAYMENT_WEBHOOK_SECRET", "")
     if not secret:
         raise SystemExit("PAYMENT_WEBHOOK_SECRET is required")
@@ -81,7 +67,7 @@ async def run(args):
             "near": {"lat": 16.5062, "lng": 80.6480},
             "rider_capacity": args.rider_capacity,
         }
-        status, actors, elapsed = await request(session, "POST", args.base_url + "/api/eval/actors",
+        status, actors, elapsed = await request(session, "POST", base_url + "/api/eval/actors",
                                                 {"Content-Type": "application/json"}, actor_body)
         latencies.append(elapsed)
         statuses[status] += 1
@@ -110,7 +96,7 @@ async def run(args):
                 "Idempotency-Key": key,
                 "Content-Type": "application/json",
             }
-            status, order, elapsed = await request(session, "POST", args.base_url + "/api/orders",
+            status, order, elapsed = await request(session, "POST", base_url + "/api/orders",
                                                    headers, order_body)
             latencies.append(elapsed)
             statuses[status] += 1
@@ -129,7 +115,7 @@ async def run(args):
             digest = hmac.new(secret.encode("utf-8"), (timestamp + ".").encode("utf-8") + raw,
                               hashlib.sha256).hexdigest()
             payment_status, _, payment_elapsed = await request(
-                session, "POST", args.base_url + "/api/payments/webhook",
+                session, "POST", base_url + "/api/payments/webhook",
                 {"Content-Type": "application/json", "X-Signature": f"t={timestamp},v1={digest}"},
                 data=raw, raw=True)
             latencies.append(payment_elapsed)
@@ -138,7 +124,7 @@ async def run(args):
                 metrics["payments"] += 1
 
             accepted = await request(
-                session, "POST", args.base_url + f"/api/orders/{order['id']}/status",
+                session, "POST", base_url + f"/api/orders/{order['id']}/status",
                 {"Authorization": "Bearer " + restaurant["token"], "Content-Type": "application/json"},
                 {"status": "ACCEPTED"})
             statuses[accepted[0]] += 1
@@ -146,7 +132,7 @@ async def run(args):
             if accepted[0] == 200:
                 metrics["accepted"] += 1
                 ready = await request(
-                    session, "POST", args.base_url + f"/api/orders/{order['id']}/status",
+                    session, "POST", base_url + f"/api/orders/{order['id']}/status",
                     {"Authorization": "Bearer " + restaurant["token"], "Content-Type": "application/json"},
                     {"status": "READY"})
                 statuses[ready[0]] += 1
@@ -156,7 +142,7 @@ async def run(args):
 
     report = {
         "test_date": datetime.now(timezone.utc).isoformat(),
-        "base_url": args.base_url,
+        "base_url": base_url,
         "workload": {"orders": args.orders, "riders": args.riders,
                      "restaurants": args.restaurants, "customers": args.customers,
                      "rider_capacity": args.rider_capacity, "seed": args.seed},
@@ -179,7 +165,6 @@ async def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Tomato Live HTTP workload simulator")
-    parser.add_argument("--base-url", default="http://localhost:18080", type=validated_base_url)
     parser.add_argument("--orders", type=int, default=200)
     parser.add_argument("--riders", type=int, default=100)
     parser.add_argument("--restaurants", type=int, default=10)
