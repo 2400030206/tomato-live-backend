@@ -17,7 +17,7 @@ Status values: `PASSED`, `FAILED`, or `UNVERIFIED`.
 | AI support | 10 | 5 | LangChain4j/tool/fallback code and tests exist; real hosted tool calling and quota/credentials are not verified. |
 | Engineering and deployment | 10 | 5 | Docker Compose is healthy locally and CI/production configuration now exist, but no public HTTPS deployment or remote verification exists. |
 | Bonus features | 30 | 12 | Batching, surge and Redis limiting code/tests exist, but several bonus runtime demonstrations and distributed behavior remain unverified. |
-| **Total** | **120** | **80** | Unofficial estimate; excludes individual organizer-defined bonus weights. |
+| **Total** | **130** | **80** | Unofficial estimate: 68 mandatory plus 12 bonus; excludes individual organizer-defined bonus weights. |
 
 ## Mandatory acceptance evidence
 
