@@ -2,6 +2,16 @@
 
 ## Render production deployment
 
+### Live deployment
+
+- **Backend:** https://tomato-live-backend-6vbx.onrender.com
+- **Swagger UI:** https://tomato-live-backend-6vbx.onrender.com/docs
+- **OpenAPI JSON:** https://tomato-live-backend-6vbx.onrender.com/v3/api-docs
+- **Health check:** https://tomato-live-backend-6vbx.onrender.com/actuator/health
+- **Repository:** https://github.com/2400030206/tomato-live-backend
+
+The public health check and Swagger/OpenAPI endpoints were verified over HTTPS.
+
 The repository includes [render.yaml](render.yaml) for a Docker web service and Render PostgreSQL. The backend activates `application-prod.properties` through `SPRING_PROFILES_ACTIVE=prod`. Render provides PostgreSQL host, port, database, user and password blueprint variables. Redis and RabbitMQ are not provisioned by this Blueprint: configure reachable managed Redis and RabbitMQ services and set `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER` and `RABBITMQ_PASSWORD` in Render. Set `OPENAI_API_KEY` and `PAYMENT_WEBHOOK_SECRET` manually; never commit either value.
 
 Render's Docker runtime supplies `PORT`. The health check is `GET /actuator/health`. Swagger is `/docs` and OpenAPI is `/v3/api-docs`. Set `CORS_ALLOWED_ORIGINS` to the exact frontend HTTPS origin(s), comma-separated, rather than `*` for credentialed browser clients.
