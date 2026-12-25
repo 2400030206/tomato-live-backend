@@ -1,0 +1,67 @@
+databases:
+  - name: tomato-live-db
+    databaseName: tomato_live
+    plan: free
+
+services:
+  - type: web
+    name: tomato-live-backend
+    runtime: docker
+    repo: https://github.com/2400030206/tomato-live-backend.git
+    plan: free
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: tomato-live-db
+          property: host
+      - key: POSTGRES_PORT
+        fromDatabase:
+          name: tomato-live-db
+          property: port
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: tomato-live-db
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: tomato-live-db
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: tomato-live-db
+          property: password
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_TTL
+        value: PT1H
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: ENABLE_EVAL_HOOKS
+        value: false
+      - key: AI_ENABLED
+        value: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: REDIS_HOST
+        sync: false
+      - key: REDIS_PORT
+        value: "6379"
+      - key: REDIS_PASSWORD
+        sync: false
+      - key: RABBITMQ_HOST
+        sync: false
+      - key: RABBITMQ_PORT
+        value: "5672"
+      - key: RABBITMQ_USER
+        sync: false
+      - key: RABBITMQ_PASSWORD
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        value: "*"
