@@ -63,5 +63,9 @@ services:
         sync: false
       - key: RABBITMQ_PASSWORD
         sync: false
+      - key: SPRING_RABBITMQ_ADDRESSES
+        sync: false
+      - key: RABBITMQ_SSL_ENABLED
+        value: "false"
       - key: CORS_ALLOWED_ORIGINS
         value: "*"
