@@ -1,6 +1,8 @@
 spring:
   application:
     name: tomato-live
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:tomato_live}
     username: ${POSTGRES_USER:tomato}
@@ -81,3 +83,6 @@ springdoc:
     path: /docs
     disable-swagger-default-url: true
     validator-url: none
+
+server:
+  shutdown: graceful

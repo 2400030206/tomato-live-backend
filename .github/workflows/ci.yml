@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Verify application
+        env:
+          JWT_SECRET: dGVzdC1qd3Qtc2VjcmV0LWZvci1jaS1vbmx5
+          POSTGRES_PASSWORD: test-postgres
+          REDIS_PASSWORD: test-redis
+          RABBITMQ_PASSWORD: test-rabbitmq
+          PAYMENT_WEBHOOK_SECRET: test-webhook
+        run: ./mvnw -B -ntp verify
+      - name: Build Docker image
+        run: docker build -t tomato-live:test .
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore

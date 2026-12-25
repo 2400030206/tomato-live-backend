@@ -99,7 +99,7 @@ The response contains one entry per requested actor. The values below show the s
 }
 ```
 
-Send the token for each role to `/api/auth/me` to verify its identity. Each call creates fresh accounts with no password. Riders start online at the supplied coordinates. Counts must be nonnegative integers and capacity must be a positive integer. The hook is absent from Swagger and returns 404 when disabled. Disabling creation leaves issued tokens valid until expiry.
+Send the token for each role to `/api/auth/me` to verify its identity. Each call creates fresh accounts with no password. Riders start online at the supplied coordinates. Counts must be nonnegative integers and capacity must be a positive integer. When `ENABLE_EVAL_HOOKS=true`, the hook is published in Swagger; when disabled, it returns 404 and is absent from OpenAPI. Disabling creation leaves issued tokens valid until expiry.
 
 ### Restaurant discovery
 

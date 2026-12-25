@@ -1,5 +1,11 @@
 # AI usage
 
+## Day 5/6 combined audit additions
+
+Copilot inspected the repository, Git state and official-rubric paste, ran Maven and Docker checks, enabled the private local evaluation hook, verified live OpenAPI/evaluation actors and role JWTs, and prepared CI, production Compose/Caddy, simulator and audit documentation. It did not claim a public deployment or GitHub push. The real OpenAI credential found in ignored local `.env` was not printed or committed and requires rotation.
+
+The participant remains responsible for reviewing every change, understanding the implementation, rotating credentials, supplying authorized deployment access and validating infrastructure that cannot be reproduced locally.
+
 ## Day 4 — tracking, dispatch improvements and Tomato Support Agent
 
 Codex inspected the existing application, migrations, tests and previous contracts, ran a baseline and implemented the Java, SQL, configuration, documentation and tests in this update. It used the [OpenAI model description](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [function calling guide](https://developers.openai.com/api/docs/guides/function-calling) and [LangChain4j tool documentation](https://docs.langchain4j.dev/tutorials/tools/) to check model capabilities and Java integration. It also inspected the selected Java library signatures locally.

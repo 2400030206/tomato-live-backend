@@ -10,4 +10,6 @@ WORKDIR /app
 COPY --from=build /workspace/target/tomato-live.jar app.jar
 USER tomato
 EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=25s --retries=12 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/swagger-ui/index.html || exit 1
 ENTRYPOINT ["java", "-jar", "app.jar"]
